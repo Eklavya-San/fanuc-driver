@@ -151,7 +151,7 @@ Endpoints (all require `Authorization: Bearer <token>`, returning `401 Unauthori
   - On `/ws`, **subscribe to `MachineStatusRegistry.StatusChanged` BEFORE calling `Snapshot()`**, send one `STATUS` snapshot frame for every configured machine (`initializing` | `offline` | `ok` | `failed`) directly from the authoritative status registry (bypassing the bounded `Channel<TelemetryEnvelope>` so status is never missed or dropped by `DropOldest`), and deduplicate live transitions by `(machineId, sequence)`. A single background broadcaster continuously drains `TelemetryTap.Reader` even with zero clients connected (fanning out to per-client bounded queues) so late clients never receive stale buffered readings as fresh.
   - `STATUS`: `{ "kind": "status", "machineId": "Bad-02", "status": "failed", "stage": "transport", "error": "...", "timestampMs": 1735404000000 }` (`status`: `"initializing"` | `"offline"` | `"ok"` | `"failed"`)
   - `SWEEP_END`: `{ "kind": "sweep", "machineId": "Mill-01", "timestampMs": 1735404000000, "online": true, "healthy": true, "uptimeMs": 42000 }`
-  - `DATA`: `{ "kind": "data", "machineId": "Mill-01", "veneer": "state_data", "path": 1, "sliceKey": null, "timestampMs": 1735404000000, "deltaMs": 112.4, "data": { ... } }`
+  - `DATA`: `{ "kind": "data", "machineId": "Mill-01", "veneer": "state", "path": 1, "sliceKey": null, "timestampMs": 1735404000000, "deltaMs": 112.4, "data": { ... } }`
 - `POST /shutdown` → `202 Accepted`, then triggers `IHostApplicationLifetime.StopApplication()`.
 
 ---
