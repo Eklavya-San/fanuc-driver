@@ -59,7 +59,10 @@ public sealed class ConnectionTester
 
             try
             {
-                await ws.ConnectAsync(new Uri($"ws://{host}:{port}/mqtt"), timeoutCts.Token).ConfigureAwait(false);
+                var uriHost = IPAddress.TryParse(host, out var ip) && ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetworkV6
+                    ? $"[{host}]"
+                    : host;
+                await ws.ConnectAsync(new Uri($"ws://{uriHost}:{port}/mqtt"), timeoutCts.Token).ConfigureAwait(false);
                 sw.Stop();
                 await ws.CloseOutputAsync(WebSocketCloseStatus.NormalClosure, "probe", CancellationToken.None).ConfigureAwait(false);
                 return new ConnectionTestResult(true, $"MQTT WebSocket reachable at {host}:{port}.", sw.ElapsedMilliseconds);

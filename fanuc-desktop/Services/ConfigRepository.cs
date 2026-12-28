@@ -129,6 +129,9 @@ public sealed class ConfigRepository
     {
         ArgumentNullException.ThrowIfNull(config);
 
+        var templates = defaults ?? LoadSystemTemplates();
+        var serialized = ConfigYamlSerializer.SerializeMachines(config, templates);
+
         EnsureSecureDirectory(ConfigDir);
         EnsureSecureDirectory(BackupsDir);
 
@@ -138,8 +141,6 @@ public sealed class ConfigRepository
             PruneBackups();
         }
 
-        var templates = defaults ?? LoadSystemTemplates();
-        var serialized = ConfigYamlSerializer.SerializeMachines(config, templates);
         WriteAtomicSecureFile(MachinesConfigPath, serialized);
     }
 
@@ -265,9 +266,9 @@ public sealed class ConfigRepository
 
         if (Directory.Exists(LogsDir))
         {
-            foreach (var logFile in Directory.EnumerateFiles(LogsDir, "driver.*.log").OrderBy(Path.GetFileName, StringComparer.Ordinal))
+            foreach (var logFile in Directory.EnumerateFiles(LogsDir, "driver*.log").OrderBy(Path.GetFileName, StringComparer.Ordinal))
             {
-                var redacted = RedactMultilineLog(File.ReadAllText(logFile, Utf8NoBom));
+                var redacted = ReadAndRedactSharedLog(logFile);
                 WriteZipEntry(archive, $"logs/{Path.GetFileName(logFile)}", redacted);
             }
         }
@@ -403,6 +404,25 @@ public sealed class ConfigRepository
                 count++;
         }
         return count;
+    }
+
+    private static string ReadAndRedactSharedLog(string logFile)
+    {
+        using var fs = new FileStream(
+            logFile,
+            FileMode.Open,
+            FileAccess.Read,
+            FileShare.ReadWrite | FileShare.Delete);
+        using var reader = new StreamReader(fs, Utf8NoBom, detectEncodingFromByteOrderMarks: true);
+
+        var sb = new StringBuilder();
+        string? line;
+        while ((line = reader.ReadLine()) is not null)
+        {
+            sb.AppendLine(SecretRedactor.RedactLogLine(line));
+        }
+
+        return sb.ToString();
     }
 
     private static string RedactMultilineLog(string content)

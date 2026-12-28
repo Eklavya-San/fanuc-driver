@@ -32,6 +32,7 @@ public sealed class SidecarProcessManager : IAsyncDisposable
     private static readonly TimeSpan WatchdogRequestTimeout = TimeSpan.FromSeconds(3);
 
     private readonly object _logGate = new();
+    private readonly object _stateGate = new();
     private readonly Queue<SidecarLogEntry> _logRing = new();
     private readonly SemaphoreSlim _lifecycleGate = new(1, 1);
     private readonly CrashBackoffPolicy _backoff;
@@ -39,6 +40,8 @@ public sealed class SidecarProcessManager : IAsyncDisposable
     private readonly TimeSpan _watchdogTimeout;
     private readonly Func<DriverArchitecture, SidecarExecutable> _executableResolver;
 
+    private SidecarState _state = SidecarState.Stopped;
+    private long _runEpoch;
     private Process? _process;
     private WindowsJobObject? _jobObject;
     private HttpClient? _httpClient;
@@ -54,7 +57,14 @@ public sealed class SidecarProcessManager : IAsyncDisposable
     private int _consecutiveHealthMisses;
     private string? _currentToken;
 
-    public SidecarState State { get; private set; } = SidecarState.Stopped;
+    public SidecarState State
+    {
+        get
+        {
+            lock (_stateGate)
+                return _state;
+        }
+    }
     public int? Port { get; private set; }
     public int? ProcessId => _process is { HasExited: false } p ? p.Id : null;
     public string? ActiveArch { get; private set; }
@@ -160,9 +170,14 @@ public sealed class SidecarProcessManager : IAsyncDisposable
             _consecutiveHealthMisses = 0;
             LastError = null;
             LastHealth = null;
+            long epoch;
+            lock (_stateGate)
+            {
+                epoch = ++_runEpoch;
+            }
             SetState(SidecarState.Starting);
 
-            await StartInternalAsync(_lastConfigDir, arch, simulate, ct).ConfigureAwait(false);
+            await StartInternalAsync(_lastConfigDir, arch, simulate, epoch, ct).ConfigureAwait(false);
         }
         finally
         {
@@ -256,6 +271,7 @@ public sealed class SidecarProcessManager : IAsyncDisposable
         string configDir,
         DriverArchitecture arch,
         bool simulate,
+        long epoch,
         CancellationToken ct)
     {
         var exe = _executableResolver(arch);
@@ -293,7 +309,8 @@ public sealed class SidecarProcessManager : IAsyncDisposable
         };
 
         var readyTcs = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var startupCompleted = 0;
+        var startupCompleted = false;
+        var exitedBeforeStartup = false;
 
         process.OutputDataReceived += (_, e) =>
         {
@@ -328,23 +345,28 @@ public sealed class SidecarProcessManager : IAsyncDisposable
 
         process.Exited += (_, _) =>
         {
-            if (Volatile.Read(ref startupCompleted) == 0)
+            bool handleCrash;
+            lock (_stateGate)
             {
-                int exitCode;
-                try
+                if (!startupCompleted)
                 {
-                    exitCode = process.ExitCode;
+                    exitedBeforeStartup = true;
+                    handleCrash = false;
                 }
-                catch
+                else
                 {
-                    exitCode = -1;
+                    handleCrash = true;
                 }
+            }
 
+            if (!handleCrash)
+            {
+                var exitCode = SafeGetExitCode(process);
                 readyTcs.TrySetException(new InvalidOperationException($"Sidecar exited before IPC_READY with code {exitCode}."));
                 return;
             }
 
-            HandleProcessExited(process);
+            HandleProcessExited(process, epoch);
         };
 
         if (!process.Start())
@@ -383,9 +405,19 @@ public sealed class SidecarProcessManager : IAsyncDisposable
             http.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", token);
             _httpClient = http;
 
-            Volatile.Write(ref startupCompleted, 1);
+            bool diedDuringHandshake;
+            lock (_stateGate)
+            {
+                diedDuringHandshake = exitedBeforeStartup || process.HasExited || epoch != _runEpoch || _stopping || _disposed;
+                if (!diedDuringHandshake)
+                    startupCompleted = true;
+            }
+
+            if (diedDuringHandshake)
+                throw new InvalidOperationException($"Sidecar exited during startup with code {SafeGetExitCode(process)}.");
+
             SetState(SidecarState.Running);
-            StartWatchdog(http);
+            StartWatchdog(http, epoch);
         }
         catch (Exception ex)
         {
@@ -396,9 +428,16 @@ public sealed class SidecarProcessManager : IAsyncDisposable
         }
     }
 
-    private async Task StopInternalAsync()
+    private async Task StopInternalAsync(long? expectedEpoch = null, bool sendShutdownHttp = true)
     {
-        _stopping = true;
+        lock (_stateGate)
+        {
+            if (expectedEpoch.HasValue && expectedEpoch.Value != _runEpoch)
+                return;
+
+            _stopping = true;
+            _runEpoch++;
+        }
 
         var watchdogCts = _watchdogCts;
         var watchdogTask = _watchdogTask;
@@ -436,7 +475,7 @@ public sealed class SidecarProcessManager : IAsyncDisposable
         {
             try
             {
-                if (!process.HasExited && http is not null)
+                if (sendShutdownHttp && !process.HasExited && http is not null)
                 {
                     try
                     {
@@ -479,14 +518,14 @@ public sealed class SidecarProcessManager : IAsyncDisposable
         job?.Dispose();
     }
 
-    private void StartWatchdog(HttpClient http)
+    private void StartWatchdog(HttpClient http, long epoch)
     {
         var cts = new CancellationTokenSource();
         _watchdogCts = cts;
-        _watchdogTask = Task.Run(() => RunWatchdogAsync(http, cts.Token), CancellationToken.None);
+        _watchdogTask = Task.Run(() => RunWatchdogAsync(http, epoch, cts.Token), CancellationToken.None);
     }
 
-    private async Task RunWatchdogAsync(HttpClient http, CancellationToken ct)
+    private async Task RunWatchdogAsync(HttpClient http, long epoch, CancellationToken ct)
     {
         try
         {
@@ -501,6 +540,13 @@ public sealed class SidecarProcessManager : IAsyncDisposable
                         var body = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
                         var health = IpcJson.Deserialize<HealthResponse>(body);
                         _consecutiveHealthMisses = 0;
+
+                        bool isCurrent;
+                        lock (_stateGate)
+                            isCurrent = epoch == _runEpoch && !_stopping && !_disposed;
+                        if (!isCurrent)
+                            break;
+
                         if (health is not null)
                         {
                             LastHealth = health;
@@ -522,11 +568,17 @@ public sealed class SidecarProcessManager : IAsyncDisposable
                 }
 
                 var misses = Interlocked.Increment(ref _consecutiveHealthMisses);
-                if (misses >= WatchdogMissThreshold && State == SidecarState.Running)
+                bool markUnresponsive;
+                lock (_stateGate)
                 {
-                    LastError = $"Sidecar /health did not respond for {misses} consecutive checks.";
-                    SetState(SidecarState.Unresponsive);
+                    markUnresponsive = epoch == _runEpoch && !_stopping && !_disposed &&
+                                       misses >= WatchdogMissThreshold && _state == SidecarState.Running;
+                    if (markUnresponsive)
+                        LastError = $"Sidecar /health did not respond for {misses} consecutive checks.";
                 }
+
+                if (markUnresponsive)
+                    SetState(SidecarState.Unresponsive);
             }
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -534,68 +586,148 @@ public sealed class SidecarProcessManager : IAsyncDisposable
         }
     }
 
-    private void HandleProcessExited(Process exitedProcess)
+    private void HandleProcessExited(Process exitedProcess, long epoch)
     {
-        if (!ReferenceEquals(exitedProcess, _process))
-            return;
-
         int exitCode;
-        try
+        TimeSpan? delay;
+        CancellationTokenSource? restartCts = null;
+        CancellationToken restartToken = default;
+
+        lock (_stateGate)
         {
-            exitCode = exitedProcess.ExitCode;
-        }
-        catch
-        {
-            exitCode = -1;
+            if (epoch != _runEpoch || _stopping || _disposed || !ReferenceEquals(exitedProcess, _process))
+                return;
+
+            exitCode = SafeGetExitCode(exitedProcess);
+            LastError = $"Sidecar exited unexpectedly with code {exitCode}.";
+            delay = _backoff.RecordCrash();
+
+            if (delay is not null)
+            {
+                _restartCts?.Cancel();
+                restartCts = new CancellationTokenSource();
+                _restartCts = restartCts;
+                restartToken = restartCts.Token;
+            }
         }
 
-        if (_stopping || _disposed)
-            return;
-
-        LastError = $"Sidecar exited unexpectedly with code {exitCode}.";
         SetState(SidecarState.Crashed);
         Exited?.Invoke(this, exitCode);
 
-        var delay = _backoff.RecordCrash();
         if (delay is null)
         {
-            SetState(SidecarState.Faulted);
+            _ = Task.Run(async () =>
+            {
+                await _lifecycleGate.WaitAsync().ConfigureAwait(false);
+                try
+                {
+                    await StopInternalAsync(expectedEpoch: epoch, sendShutdownHttp: false).ConfigureAwait(false);
+                    bool transitionToFaulted;
+                    lock (_stateGate)
+                        transitionToFaulted = _state == SidecarState.Crashed && !_disposed;
+                    if (transitionToFaulted)
+                        SetState(SidecarState.Faulted);
+                }
+                finally
+                {
+                    _lifecycleGate.Release();
+                }
+            }, CancellationToken.None);
             return;
         }
-
-        var restartCts = new CancellationTokenSource();
-        CancelPendingRestart();
-        _restartCts = restartCts;
 
         _ = Task.Run(async () =>
         {
             try
             {
-                await Task.Delay(delay.Value, restartCts.Token).ConfigureAwait(false);
-                if (_disposed || _stopping || restartCts.IsCancellationRequested)
-                    return;
+                long scheduledEpoch;
+                await _lifecycleGate.WaitAsync(restartToken).ConfigureAwait(false);
+                try
+                {
+                    await StopInternalAsync(expectedEpoch: epoch, sendShutdownHttp: false).ConfigureAwait(false);
+                    lock (_stateGate)
+                        scheduledEpoch = _runEpoch;
+                }
+                finally
+                {
+                    _lifecycleGate.Release();
+                }
 
-                await RestartAsync(ct: restartCts.Token).ConfigureAwait(false);
+                await Task.Delay(delay.Value, restartToken).ConfigureAwait(false);
+
+                await _lifecycleGate.WaitAsync(restartToken).ConfigureAwait(false);
+                try
+                {
+                    if (_disposed || restartToken.IsCancellationRequested)
+                        return;
+
+                    string? configDir;
+                    DriverArchitecture arch;
+                    bool simulate;
+                    long newEpoch;
+                    lock (_stateGate)
+                    {
+                        if (_runEpoch != scheduledEpoch || _disposed || restartToken.IsCancellationRequested)
+                            return;
+
+                        configDir = _lastConfigDir;
+                        arch = _lastArch;
+                        simulate = _lastSimulate;
+                        if (configDir is null)
+                            return;
+
+                        _stopping = false;
+                        _consecutiveHealthMisses = 0;
+                        newEpoch = ++_runEpoch;
+                    }
+
+                    SetState(SidecarState.Starting);
+                    await StartInternalAsync(configDir, arch, simulate, newEpoch, restartToken).ConfigureAwait(false);
+                }
+                finally
+                {
+                    _lifecycleGate.Release();
+                }
             }
             catch (OperationCanceledException)
             {
             }
             catch (Exception ex)
             {
-                LastError = ex.Message;
-                SetState(SidecarState.Faulted);
+                bool reportFault;
+                lock (_stateGate)
+                {
+                    reportFault = !_disposed && !restartToken.IsCancellationRequested;
+                    if (reportFault)
+                        LastError = ex.Message;
+                }
+
+                if (reportFault)
+                    SetState(SidecarState.Faulted);
+            }
+            finally
+            {
+                lock (_stateGate)
+                {
+                    if (ReferenceEquals(_restartCts, restartCts))
+                        _restartCts = null;
+                }
+                restartCts.Dispose();
             }
         }, CancellationToken.None);
     }
 
     private void CancelPendingRestart()
     {
-        var existing = Interlocked.Exchange(ref _restartCts, null);
-        if (existing is not null)
+        CancellationTokenSource? existing;
+        lock (_stateGate)
         {
-            existing.Cancel();
-            existing.Dispose();
+            existing = _restartCts;
+            _restartCts = null;
         }
+
+        // Only cancel here; the owning restart task disposes the CTS in its finally block.
+        existing?.Cancel();
     }
 
     private void AppendLog(string stream, string rawLine, string liveToken)
@@ -617,11 +749,29 @@ public sealed class SidecarProcessManager : IAsyncDisposable
 
     private void SetState(SidecarState newState)
     {
-        if (State == newState)
-            return;
+        EventHandler<SidecarState>? handler;
+        lock (_stateGate)
+        {
+            if (_state == newState)
+                return;
 
-        State = newState;
-        StateChanged?.Invoke(this, newState);
+            _state = newState;
+            handler = StateChanged;
+        }
+
+        handler?.Invoke(this, newState);
+    }
+
+    private static int SafeGetExitCode(Process process)
+    {
+        try
+        {
+            return process.ExitCode;
+        }
+        catch
+        {
+            return -1;
+        }
     }
 
     private static string GenerateBearerToken() =>

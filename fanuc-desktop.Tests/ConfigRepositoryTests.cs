@@ -183,11 +183,18 @@ public sealed class ConfigRepositoryTests : IDisposable
 
         var logsDir = Path.Combine(_configDir, "logs");
         Directory.CreateDirectory(logsDir);
-        File.WriteAllText(Path.Combine(logsDir, "driver.2026-12-28.log"),
+        var activeLogPath = Path.Combine(logsDir, "driver.2026-12-28.log");
+        File.WriteAllText(activeLogPath,
             $"INFO auth header Authorization: Bearer {bearerSecret}\nINFO password={mqttSecret}\n");
+        File.WriteAllText(Path.Combine(logsDir, "driver-internal.log"),
+            $"WARN token={influxSecret}\n");
 
         var zipPath = Path.Combine(_rootDir, "diag.zip");
-        repo.ExportRedactedDiagnosticsZip(zipPath, [$"token=\"{influxSecret}\""]);
+        // Keep active log open for writing (simulating NLog holding the file open).
+        using (new FileStream(activeLogPath, FileMode.Open, FileAccess.Write, FileShare.ReadWrite))
+        {
+            repo.ExportRedactedDiagnosticsZip(zipPath, [$"token=\"{influxSecret}\""]);
+        }
 
         Assert.True(File.Exists(zipPath));
         if (!OperatingSystem.IsWindows())
@@ -201,6 +208,8 @@ public sealed class ConfigRepositoryTests : IDisposable
         Assert.DoesNotContain("config.machines.yml", entryNames, StringComparer.OrdinalIgnoreCase);
         Assert.DoesNotContain(entryNames, n => n.StartsWith("backups/", StringComparison.OrdinalIgnoreCase) || n.EndsWith(".bak", StringComparison.OrdinalIgnoreCase));
         Assert.Contains("config.machines.redacted.yml", entryNames);
+        Assert.Contains("logs/driver.2026-12-28.log", entryNames);
+        Assert.Contains("logs/driver-internal.log", entryNames);
 
         foreach (var entry in archive.Entries)
         {

@@ -33,6 +33,8 @@ public sealed class AvaloniaDispatchTimer : ITelemetryDispatchTimer
 
 public readonly record struct TelemetryKey(string MachineId, int? Path, string Veneer, string? SliceKey);
 
+public sealed record FocasFailedMethod(string Method, int? Rc);
+
 public sealed record FocasPerfSnapshot(
     double SweepMs,
     int InvocationCount,
@@ -41,7 +43,7 @@ public sealed record FocasPerfSnapshot(
     double MinMs,
     double AvgMs,
     double SumMs,
-    IReadOnlyList<string> FailedMethods);
+    IReadOnlyList<FocasFailedMethod> FailedMethods);
 
 public sealed record TelemetryEntrySnapshot(
     TelemetryKey Key,
@@ -174,6 +176,8 @@ public sealed class TelemetryStore : IDisposable
                 machine.Healthy = false;
                 machine.OfflineSinceUtc ??= now;
                 machine.ForceMotionCleared = true;
+                machine.HasStatusSequence = false;
+                machine.Sequence = 0;
             }
 
             MarkDirty();
@@ -510,7 +514,7 @@ public sealed class TelemetryStore : IDisposable
     {
         var inv = obj["invocation"] as JObject;
         var failedMethods = inv?["failed_methods"] is JArray arr
-            ? arr.Select(t => t.ToString()).ToArray()
+            ? arr.Select(ParseFailedMethod).Where(m => m is not null).Cast<FocasFailedMethod>().ToArray()
             : [];
 
         return new FocasPerfSnapshot(
@@ -522,6 +526,21 @@ public sealed class TelemetryStore : IDisposable
             AvgMs: inv?["avg_ms"]?.Value<double?>() ?? 0.0,
             SumMs: inv?["sum_ms"]?.Value<double?>() ?? 0.0,
             FailedMethods: failedMethods);
+    }
+
+    private static FocasFailedMethod? ParseFailedMethod(JToken token)
+    {
+        if (token is JObject failedObj)
+        {
+            var method = failedObj["method"]?.Value<string>();
+            if (string.IsNullOrEmpty(method))
+                return null;
+
+            return new FocasFailedMethod(method, failedObj["rc"]?.Value<int?>());
+        }
+
+        var text = token.ToString();
+        return string.IsNullOrEmpty(text) ? null : new FocasFailedMethod(text, null);
     }
 
     private sealed record StoredEntry(

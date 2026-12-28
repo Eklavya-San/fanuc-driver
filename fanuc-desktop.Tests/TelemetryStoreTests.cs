@@ -227,15 +227,50 @@ public sealed class TelemetryStoreTests
             MachineId = "Mill-01",
             Veneer = VeneerNames.FocasPerf,
             TimestampMs = now.ToUnixTimeMilliseconds(),
-            Data = JObject.Parse("""{"sweep_ms":12,"invocation":{"count":5,"max_method":"cnc_rdmacro","max_ms":8,"min_ms":1,"avg_ms":3,"sum_ms":12,"failed_methods":["cnc_rdmacro"]}}""")
+            Data = JObject.Parse("""{"sweep_ms":12,"invocation":{"count":5,"max_method":"cnc_rdmacro","max_ms":8,"min_ms":1,"avg_ms":3,"sum_ms":12,"failed_methods":[{"method":"cnc_rdmacro","rc":-16}]}}""")
         });
 
         var snap = store.GetMachineSnapshot("Mill-01")!;
         Assert.NotNull(snap.FocasPerf);
-        Assert.Equal(["cnc_rdmacro"], snap.FocasPerf!.FailedMethods);
+        Assert.Equal([new FocasFailedMethod("cnc_rdmacro", -16)], snap.FocasPerf!.FailedMethods);
 
         Assert.True(store.TryGetEntry(new TelemetryKey("Mill-01", 1, VeneerNames.Macro, null), out var macroEntry));
         Assert.False(macroEntry!.IsStale);
+    }
+
+    [Fact]
+    public void MarkSidecarOffline_resets_status_sequence_so_restarted_sidecar_updates_are_accepted()
+    {
+        var now = new DateTimeOffset(2026, 12, 28, 12, 0, 0, TimeSpan.Zero);
+        using var store = new TelemetryStore(clock: () => now, timer: new ManualTimer());
+
+        store.Ingest(new IpcEnvelope
+        {
+            Kind = "status",
+            MachineId = "Mill-01",
+            Sequence = 15,
+            Status = "ok",
+            TimestampMs = now.ToUnixTimeMilliseconds()
+        });
+
+        store.MarkSidecarOffline();
+
+        store.Ingest(new IpcEnvelope
+        {
+            Kind = "status",
+            MachineId = "Mill-01",
+            Sequence = 1,
+            Status = "failed",
+            Stage = "transport",
+            Error = "Restart failure",
+            TimestampMs = now.AddSeconds(1).ToUnixTimeMilliseconds()
+        });
+
+        var snap = store.GetMachineSnapshot("Mill-01")!;
+        Assert.Equal("failed", snap.Status);
+        Assert.Equal("transport", snap.Stage);
+        Assert.Equal("Restart failure", snap.Error);
+        Assert.Equal(1, snap.Sequence);
     }
 
     [Fact]
