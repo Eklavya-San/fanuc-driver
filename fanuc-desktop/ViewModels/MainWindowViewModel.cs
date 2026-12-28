@@ -57,6 +57,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
     public StudioSettings Settings { get; private set; }
     public DashboardViewModel Dashboard { get; }
     public MachineDetailViewModel MachineDetail { get; }
+    public MachinesManagerViewModel MachinesManager { get; }
+    public CollectorsSettingsViewModel CollectorsSettings { get; }
+    public MacroPmcMapperViewModel MacroPmcMapper { get; }
+    public TransportsViewModel Transports { get; }
+    public LogsSettingsViewModel LogsSettings { get; }
     public ObservableCollection<ValidationIssue> ValidationIssues { get; } = [];
     public AppConfig DraftConfig => _draftConfig;
     public ConfigRepository ConfigRepo => _configRepo;
@@ -99,12 +104,55 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             _telemetryStore,
             onBack: () => Navigate(NavSection.Dashboard));
 
+        CollectorsSettings = new CollectorsSettingsViewModel(
+            () => _configRepo.LoadSystemTemplates(),
+            MarkDraftChanged);
+
+        MacroPmcMapper = new MacroPmcMapperViewModel(
+            _telemetryStore,
+            MarkDraftChanged);
+
+        Transports = new TransportsViewModel(
+            _connectionTester,
+            () => _configRepo.LoadSystemTemplates(),
+            MarkDraftChanged);
+
+        MachinesManager = new MachinesManagerViewModel(
+            () => _draftConfig,
+            () => _liveConfig,
+            onDraftChanged: MarkDraftChanged,
+            onSaveDraft: SaveDraftToDisk,
+            onDiscard: DiscardDraft,
+            onApplyAndRestart: ApplyAndRestartAsync,
+            getHealthColor: GetMachineHealthColor)
+        {
+            CollectorsEditor = CollectorsSettings,
+            MacroPmcEditor = MacroPmcMapper,
+            TransportsEditor = Transports
+        };
+
+        LogsSettings = new LogsSettingsViewModel(
+            _configRepo,
+            _sidecar,
+            Settings,
+            SaveSettings,
+            StartSidecarAsync,
+            StopSidecarAsync,
+            RestartSidecarAsync,
+            () =>
+            {
+                LoadConfigFromDisk();
+                return Task.CompletedTask;
+            },
+            ResetDefaultsAsync);
+
         CurrentPage = Dashboard;
 
         _telemetryStore.SnapshotUpdated += OnTelemetrySnapshotUpdated;
         _sidecar.StateChanged += OnSidecarStateChanged;
         _sidecar.Exited += OnSidecarExited;
         _sidecar.HealthUpdated += OnSidecarHealthUpdated;
+        _sidecar.LogLineReceived += OnSidecarLogLineReceived;
         _telemetryClient.ConnectionStateChanged += OnTelemetryConnectionChanged;
     }
 
@@ -139,6 +187,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         HasUnsavedChanges = false;
         SyncTelemetrySweepConfigs(_draftConfig);
         RevalidateDraft();
+        MachinesManager.RefreshList(selectMachineId: Settings.LastSelectedMachineId);
         Dashboard.Refresh();
     }
 
@@ -165,6 +214,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _draftConfig = CloneConfig(_liveConfig);
         HasUnsavedChanges = false;
         RevalidateDraft();
+        MachinesManager.RefreshList();
         Dashboard.Refresh();
         UpdateTopStrip();
     }
@@ -184,16 +234,29 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         {
             NavSection.Dashboard => Dashboard,
             NavSection.MachineDetail => MachineDetail,
-            NavSection.Machines => Dashboard,
-            NavSection.Collectors => Dashboard,
-            NavSection.MacroPmc => Dashboard,
-            NavSection.Transports => Dashboard,
-            NavSection.LogsSettings => Dashboard,
+            NavSection.Machines => MachinesManager,
+            NavSection.Collectors => CollectorsSettings,
+            NavSection.MacroPmc => MacroPmcMapper,
+            NavSection.Transports => Transports,
+            NavSection.LogsSettings => LogsSettings,
             _ => Dashboard
         };
 
         if (section == NavSection.Dashboard)
             Dashboard.Refresh();
+        else if (section == NavSection.Machines)
+            MachinesManager.RefreshList();
+        else if (section == NavSection.Collectors && MachinesManager.SelectedMachine is { } cm)
+            CollectorsSettings.LoadMachine(cm);
+        else if (section == NavSection.MacroPmc && MachinesManager.SelectedMachine is { } mm)
+            MacroPmcMapper.LoadMachine(mm);
+        else if (section == NavSection.Transports && MachinesManager.SelectedMachine is { } tm)
+            Transports.LoadMachine(tm);
+        else if (section == NavSection.LogsSettings)
+        {
+            LogsSettings.RefreshFiles();
+            LogsSettings.UpdateRuntimeStatus(_telemetryClient.IsConnected);
+        }
     }
 
     [RelayCommand]
@@ -229,9 +292,11 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
 
     public void NavigateToMachines(string? machineId, bool createNew)
     {
-        _ = machineId;
-        _ = createNew;
         Navigate(NavSection.Machines);
+        if (createNew)
+            MachinesManager.NewMachine();
+        else if (!string.IsNullOrWhiteSpace(machineId))
+            MachinesManager.SelectMachine(machineId);
     }
 
     [RelayCommand]
@@ -391,6 +456,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         _sidecar.StateChanged -= OnSidecarStateChanged;
         _sidecar.Exited -= OnSidecarExited;
         _sidecar.HealthUpdated -= OnSidecarHealthUpdated;
+        _sidecar.LogLineReceived -= OnSidecarLogLineReceived;
         _telemetryClient.ConnectionStateChanged -= OnTelemetryConnectionChanged;
     }
 
@@ -442,8 +508,23 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
             Dashboard.Refresh();
             if (CurrentSection == NavSection.MachineDetail)
                 MachineDetail.Refresh();
+            else if (CurrentSection is NavSection.MacroPmc or NavSection.Machines)
+                MacroPmcMapper.RefreshLiveValues();
             UpdateTopStrip();
         });
+
+    private void OnSidecarLogLineReceived(object? sender, SidecarLogEntry entry) =>
+        _dispatchToUi(() => LogsSettings.AddConsoleLine(entry));
+
+    private string GetMachineHealthColor(string machineId)
+    {
+        var snap = _telemetryStore.GetMachineSnapshot(machineId);
+        if (snap is null || snap.Online == false)
+            return "#64748B";
+        if (string.Equals(snap.Status, "failed", StringComparison.OrdinalIgnoreCase))
+            return "#EF4444";
+        return snap.IsStale ? "#F59E0B" : "#22C55E";
+    }
 
     private void OnSidecarStateChanged(object? sender, SidecarState state) =>
         _dispatchToUi(() =>
@@ -511,6 +592,7 @@ public sealed partial class MainWindowViewModel : ObservableObject, IDisposable
         var enabledMachines = _draftConfig.Machines.Where(m => m.Enabled).ToList();
         var onlineCount = enabledMachines.Count(m => _telemetryStore.GetMachineSnapshot(m.Id) is { Online: true, IsStale: false });
         OnlineCountText = $"{onlineCount} / {enabledMachines.Count} online";
+        LogsSettings.UpdateRuntimeStatus(_telemetryClient.IsConnected);
     }
 
     private void ShowStatusBanner(string message)

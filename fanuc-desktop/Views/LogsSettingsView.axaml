@@ -1,0 +1,95 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="FanucStudio.Desktop.Views.LogsSettingsView">
+  <DockPanel>
+    <!-- Permanent Top Sidecar Control Bar -->
+    <Border DockPanel.Dock="Top"
+            Background="{DynamicResource SolidBackgroundFillColorSecondaryBrush}"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            BorderThickness="0,0,0,1"
+            Padding="16,10">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center">
+          <TextBlock Text="{Binding SidecarStatusText, StringFormat=Status: {0}}" FontWeight="SemiBold" />
+          <TextBlock Text="{Binding PidText, StringFormat=PID: {0}}" Classes="muted" />
+          <TextBlock Text="{Binding ActiveArchText, StringFormat=Arch: {0}}" Classes="muted" />
+          <TextBlock Text="{Binding IpcStateText, StringFormat=IPC: {0}}" Classes="muted" />
+          <TextBlock Text="{Binding UptimeText, StringFormat=Uptime: {0}}" Classes="muted" />
+        </StackPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+          <Button Content="Start" Command="{Binding StartSidecarCommand}" />
+          <Button Content="Stop" Command="{Binding StopSidecarCommand}" />
+          <Button Content="Restart" Command="{Binding RestartSidecarCommand}" Classes="accent" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <TextBlock DockPanel.Dock="Bottom" Text="{Binding StatusMessage}" Classes="muted" Margin="16,6" />
+
+    <TabControl SelectedIndex="{Binding SelectedTabIndex}" Margin="16,12">
+      <TabItem Header="Live Console">
+        <DockPanel Margin="0,8,0,0">
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+            <ComboBox Width="110" ItemsSource="{Binding LevelFilterOptions}" SelectedItem="{Binding SelectedLevelFilter}" />
+            <TextBox Width="260" Watermark="Search logs..." Text="{Binding LogSearchText}" />
+            <CheckBox Content="Follow tail" IsChecked="{Binding FollowTail}" VerticalAlignment="Center" />
+            <Button Content="Copy" Click="OnCopyLogsClick" />
+            <Button Content="Clear" Command="{Binding ClearConsoleCommand}" />
+          </StackPanel>
+          <ListBox ItemsSource="{Binding FilteredLogs}">
+            <ListBox.ItemTemplate>
+              <DataTemplate>
+                <TextBlock FontFamily="Consolas,Menlo,monospace" FontSize="11" TextWrapping="NoWrap">
+                  <Run Text="{Binding TimestampUtc, StringFormat='{}{0:HH:mm:ss} '}" />
+                  <Run Text="{Binding Stream, StringFormat='[{0}] '}" />
+                  <Run Text="{Binding Line}" />
+                </TextBlock>
+              </DataTemplate>
+            </ListBox.ItemTemplate>
+          </ListBox>
+        </DockPanel>
+      </TabItem>
+
+      <TabItem Header="Log Archives">
+        <DockPanel Margin="0,8,0,0">
+          <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,8">
+            <Button Content="Open Logs Folder" Command="{Binding OpenLogsFolderCommand}" />
+            <Button Content="Export Redacted Diagnostics (.zip)" Click="OnExportDiagnosticsClick" Classes="accent" />
+          </StackPanel>
+          <ListBox ItemsSource="{Binding LogArchiveFiles}" />
+        </DockPanel>
+      </TabItem>
+
+      <TabItem Header="Runtime &amp; Arch">
+        <StackPanel Margin="0,12,0,0" Spacing="12" MaxWidth="480">
+          <StackPanel Spacing="4" IsVisible="{Binding IsWindows}">
+            <TextBlock Text="Windows Driver Architecture" Classes="muted" />
+            <ComboBox ItemsSource="{Binding DriverArchOptions}" SelectedItem="{Binding DriverArch}" />
+          </StackPanel>
+          <CheckBox Content="Simulate / Mock Mode (no hardware required)" IsChecked="{Binding SimulateMode}" />
+          <CheckBox Content="Minimize to System Tray on close" IsChecked="{Binding MinimizeToTray}" />
+          <StackPanel Spacing="4">
+            <TextBlock Text="Theme" Classes="muted" />
+            <ComboBox ItemsSource="{Binding ThemeOptions}" SelectedItem="{Binding Theme}" />
+          </StackPanel>
+          <Button Content="Save Runtime Settings" Command="{Binding SaveRuntimeSettingsCommand}" Classes="accent" HorizontalAlignment="Left" />
+        </StackPanel>
+      </TabItem>
+
+      <TabItem Header="Config Files &amp; Backup">
+        <DockPanel Margin="0,12,0,0">
+          <StackPanel DockPanel.Dock="Top" Spacing="10" Margin="0,0,0,10">
+            <TextBlock Text="{Binding ConfigDirPath, StringFormat=Active Config Dir: {0}}" TextWrapping="Wrap" />
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <Button Content="Open Config Folder" Command="{Binding OpenConfigFolderCommand}" />
+              <Button Content="Export Redacted Bundle (.zip)" Click="OnExportDiagnosticsClick" />
+              <Button Content="Restore Selected Backup" Command="{Binding RestoreSelectedBackupCommand}" />
+              <Button Content="Reset to Defaults" Command="{Binding ResetDefaultsCommand}" />
+            </StackPanel>
+          </StackPanel>
+          <ListBox ItemsSource="{Binding BackupFiles}" SelectedItem="{Binding SelectedBackupPath}" />
+        </DockPanel>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</UserControl>

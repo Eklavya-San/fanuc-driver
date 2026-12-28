@@ -14,6 +14,21 @@
     <DataTemplate DataType="vm:MachineDetailViewModel">
       <views:MachineDetailView />
     </DataTemplate>
+    <DataTemplate DataType="vm:MachinesManagerViewModel">
+      <views:MachinesManagerView />
+    </DataTemplate>
+    <DataTemplate DataType="vm:CollectorsSettingsViewModel">
+      <views:CollectorsSettingsView />
+    </DataTemplate>
+    <DataTemplate DataType="vm:MacroPmcMapperViewModel">
+      <views:MacroPmcMapperView />
+    </DataTemplate>
+    <DataTemplate DataType="vm:TransportsViewModel">
+      <views:TransportsView />
+    </DataTemplate>
+    <DataTemplate DataType="vm:LogsSettingsViewModel">
+      <views:LogsSettingsView />
+    </DataTemplate>
   </Window.DataTemplates>
 
   <Grid ColumnDefinitions="72,*" RowDefinitions="Auto,Auto,Auto,*">
