@@ -7,7 +7,7 @@ public static partial class SecretRedactor
     public const string Mask = "***REDACTED***";
 
     [GeneratedRegex(
-        @"^(?<prefix>[ \t]*[""']?(?:password|token)[""']?[ \t]*:[ \t]*)(?<value>""(?:\\.|[^""\\])*""|'(?:''|[^'])*'|[^#\r\n]+?)(?<suffix>[ \t]*(?:#[^\r\n]*)?)\r?$",
+        @"^(?<prefix>[ \t]*[""']?(?:password|token)[""']?[ \t]*:[ \t]*)(?<value>""(?:\\.|[^""\\])*""|'(?:''|[^'])*'|(?!#)(?:(?![ \t]+#|[ \t]*\r?$)[^\r\n])+)(?<suffix>[ \t]*(?:#[^\r\n]*)?)(?=\r?$)",
         RegexOptions.Multiline | RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex YamlSecretRegex();
 
@@ -32,13 +32,7 @@ public static partial class SecretRedactor
             if (IsEmptyOrNullYamlScalar(rawValue))
                 return match.Value;
 
-            var lineEnding = match.Value.EndsWith("\r\n", StringComparison.Ordinal)
-                ? "\r\n"
-                : match.Value.EndsWith("\r", StringComparison.Ordinal)
-                    ? "\r"
-                    : string.Empty;
-
-            return $"{match.Groups["prefix"].Value}{Mask}{match.Groups["suffix"].Value}{lineEnding}";
+            return $"{match.Groups["prefix"].Value}\"{Mask}\"{match.Groups["suffix"].Value}";
         });
     }
 

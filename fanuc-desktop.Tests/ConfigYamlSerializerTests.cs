@@ -367,32 +367,60 @@ public class ConfigYamlSerializerTests
     [Fact]
     public void SecretRedactor_redacts_yaml_passwords_and_tokens()
     {
-        var input = """
-            ## password: password to use when anonymous is false
-            user: admin
-            password: superSecretPassword
-            mqtt_quoted:
-              password: "quoted password #1"
-              token: 'single-quoted-token'
-            empty_auth:
-              password:
-              token: ~
-            influx:
-              token: "dewlnpy0CmcikwWmMBlqoxcoeuUWpdlDQi8yH7QyGU0tcfn0avMMcpPWYJ-ZUmLD8iHXNl27M3GBHGC4n4_EwA=="
-            """;
+        var input = string.Join("\n",
+        [
+            "## password: password to use when anonymous is false",
+            "user: admin",
+            "password: superSecretPassword",
+            "hash_password:",
+            "  password: pass#word",
+            "hash_password_comment:",
+            "  password: pass#word # trailing comment",
+            "comment_only:",
+            "  password: # comment only",
+            "mqtt_quoted:",
+            "  password: \"quoted password #1\"",
+            "  token: 'single-quoted-token'",
+            "empty_auth:",
+            "  password:",
+            "  token: ~",
+            "influx:",
+            "  token: \"dewlnpy0CmcikwWmMBlqoxcoeuUWpdlDQi8yH7QyGU0tcfn0avMMcpPWYJ-ZUmLD8iHXNl27M3GBHGC4n4_EwA==\""
+        ]);
 
         var redacted = SecretRedactor.RedactYaml(input);
 
         Assert.Contains("## password: password to use when anonymous is false", redacted, StringComparison.Ordinal);
         Assert.Contains("user: admin", redacted, StringComparison.Ordinal);
-        Assert.Contains("password: ***REDACTED***", redacted, StringComparison.Ordinal);
-        Assert.Contains("token: ***REDACTED***", redacted, StringComparison.Ordinal);
+        Assert.Contains("password: \"***REDACTED***\"", redacted, StringComparison.Ordinal);
+        Assert.Contains("  password: \"***REDACTED***\" # trailing comment", redacted, StringComparison.Ordinal);
+        Assert.Contains("  password: # comment only", redacted, StringComparison.Ordinal);
+        Assert.Contains("  token: \"***REDACTED***\"", redacted, StringComparison.Ordinal);
         Assert.DoesNotContain("superSecretPassword", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("pass#word", redacted, StringComparison.Ordinal);
+        Assert.DoesNotContain("#word", redacted, StringComparison.Ordinal);
         Assert.DoesNotContain("quoted password #1", redacted, StringComparison.Ordinal);
         Assert.DoesNotContain("single-quoted-token", redacted, StringComparison.Ordinal);
         Assert.DoesNotContain("dewlnpy0CmcikwWmMBlqoxcoeuUWpdlDQi8yH7QyGU0tcfn0avMMcpPWYJ-ZUmLD8iHXNl27M3GBHGC4n4_EwA==", redacted, StringComparison.Ordinal);
-        Assert.Contains("  password:\n", redacted.Replace("\r\n", "\n"), StringComparison.Ordinal);
+        Assert.Contains("  password:\n", redacted, StringComparison.Ordinal);
         Assert.Contains("  token: ~", redacted, StringComparison.Ordinal);
+
+        // Verify redacted YAML remains valid and parseable by YamlDotNet.
+        var parsed = new YamlDotNet.Serialization.DeserializerBuilder().Build()
+            .Deserialize<Dictionary<object, object>>(redacted);
+        Assert.Equal("admin", parsed["user"]);
+        Assert.Equal(SecretRedactor.Mask, parsed["password"]);
+        Assert.Equal(SecretRedactor.Mask, ((IDictionary<object, object>)parsed["hash_password"])["password"]);
+        Assert.Equal(SecretRedactor.Mask, ((IDictionary<object, object>)parsed["hash_password_comment"])["password"]);
+        Assert.Null(((IDictionary<object, object>)parsed["comment_only"])["password"]);
+        Assert.Equal(SecretRedactor.Mask, ((IDictionary<object, object>)parsed["mqtt_quoted"])["password"]);
+        Assert.Equal(SecretRedactor.Mask, ((IDictionary<object, object>)parsed["mqtt_quoted"])["token"]);
+        Assert.Equal(SecretRedactor.Mask, ((IDictionary<object, object>)parsed["influx"])["token"]);
+
+        // Verify CRLF line endings are preserved.
+        var crlfInput = "user: admin\r\npassword: pass#word\r\ntoken: 'secret'\r\n";
+        var crlfRedacted = SecretRedactor.RedactYaml(crlfInput);
+        Assert.Equal("user: admin\r\npassword: \"***REDACTED***\"\r\ntoken: \"***REDACTED***\"\r\n", crlfRedacted);
     }
 
     [Fact]
@@ -407,7 +435,9 @@ public class ConfigYamlSerializerTests
         Assert.DoesNotContain("eyJhbGciOiJIUzI1NiJ9", redacted, StringComparison.Ordinal);
         Assert.DoesNotContain("jsonPw", redacted, StringComparison.Ordinal);
         Assert.DoesNotContain("jsonTok", redacted, StringComparison.Ordinal);
-        Assert.Contains("***REDACTED***", redacted, StringComparison.Ordinal);
+        Assert.Equal(
+            "INFO connecting password=***REDACTED*** token=\"***REDACTED***\" Authorization: Bearer ***REDACTED*** {\"password\":\"***REDACTED***\",\"token\":\"***REDACTED***\"}",
+            redacted);
     }
 
     [Fact]
