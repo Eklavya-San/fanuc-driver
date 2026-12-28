@@ -244,7 +244,9 @@ public class FanucExtendedStrategy : FanucStrategy
         await base.SweepAsync(_sweepRemaining);
     }
 
-    public override async Task<dynamic?> InitializeAsync()
+    public override Task<dynamic?> InitializeAsync() => InitializeAsync(CancellationToken.None);
+
+    public override async Task<dynamic?> InitializeAsync(CancellationToken stoppingToken)
     {
         var initMinutes = 0;
         var initStopwatch = new Stopwatch();
@@ -256,7 +258,7 @@ public class FanucExtendedStrategy : FanucStrategy
         {
             _currentInitSegment = SegmentEnum.None;
 
-            while (!Machine.VeneersApplied)
+            while (!Machine.VeneersApplied && !stoppingToken.IsCancellationRequested)
             {
                 // connect focas
                 var connect = await Platform.ConnectAsync();
@@ -385,6 +387,7 @@ public class FanucExtendedStrategy : FanucStrategy
                     await Machine.Transport.OnGenerateIntermediateModelAsync(_intermediateModel.Model);
 
                     Logger.Info($"[{Machine.Id}] Strategy initialized");
+                    MachineStatusRegistry.Set(Machine.Id, MachineLifecycleState.Ok);
                 }
                 else
                 {
@@ -395,16 +398,25 @@ public class FanucExtendedStrategy : FanucStrategy
                         initStopwatch.Restart();
                     }
 
-                    await Task.Delay(SweepMs);
+                    MachineStatusRegistry.Set(Machine.Id, MachineLifecycleState.Offline, "connect", $"FOCAS rc={connect.rc}");
+                    await Task.Delay(SweepMs, stoppingToken);
                 }
             }
+        }
+        catch (OperationCanceledException)
+        {
+            Logger.Info($"[{Machine.Id}] Strategy initialization cancelled");
         }
         catch (Exception ex)
         {
             Logger.Error(ex, $"[{Machine.Id}] Strategy initialization failed");
+            Machine.HasInitFailure = true;
+            MachineStatusRegistry.Set(Machine.Id, MachineLifecycleState.Failed, "initialize", ex.Message);
         }
-
-        initStopwatch.Stop();
+        finally
+        {
+            initStopwatch.Stop();
+        }
 
         return null;
     }

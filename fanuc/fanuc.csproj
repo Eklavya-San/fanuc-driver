@@ -190,6 +190,10 @@
     </ItemGroup>
 
     <ItemGroup>
+      <ProjectReference Include="..\fanuc-contracts\fanuc-contracts.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
       <Reference Include="SparkplugNet">
         <HintPath>..\dependencies\SparkplugNet.dll</HintPath>
       </Reference>
