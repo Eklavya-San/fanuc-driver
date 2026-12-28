@@ -60,6 +60,34 @@ public class MachinesFailureHandlingTests : IDisposable
         public TestTransport(Machine machine) : base(machine) { }
     }
 
+    private sealed class ThrowingTransport : Transport
+    {
+        public ThrowingTransport(Machine machine) : base(machine)
+            => throw new InvalidOperationException("transport init boom");
+    }
+
+    private sealed class CountingThrowingStrategy : Strategy
+    {
+        public static int CtorCount;
+
+        public CountingThrowingStrategy(Machine machine) : base(machine)
+        {
+            Interlocked.Increment(ref CtorCount);
+            throw new InvalidOperationException("strategy should not run");
+        }
+    }
+
+    private sealed class CountingThrowingHandler : Handler
+    {
+        public static int CtorCount;
+
+        public CountingThrowingHandler(Machine machine) : base(machine)
+        {
+            Interlocked.Increment(ref CtorCount);
+            throw new InvalidOperationException("handler should not run");
+        }
+    }
+
     [Fact]
     public async Task CreateMachines_with_nonexistent_transport_records_failed_status_naming_bad_type()
     {
@@ -193,6 +221,48 @@ public class MachinesFailureHandlingTests : IDisposable
         await machine.AddHandlerAsync(null);
         Assert.True(machine.HasInitFailure);
         Assert.Equal("handler", Assert.Single(MachineStatusRegistry.Snapshot()).Stage);
+    }
+
+    [Fact]
+    public async Task CreateMachines_short_circuits_after_transport_failure_without_overwriting_stage()
+    {
+        var machineType = typeof(TestMachine).AssemblyQualifiedName!;
+        var transportType = typeof(ThrowingTransport).AssemblyQualifiedName!;
+        var strategyType = typeof(CountingThrowingStrategy).AssemblyQualifiedName!;
+        var handlerType = typeof(CountingThrowingHandler).AssemblyQualifiedName!;
+
+        CountingThrowingStrategy.CtorCount = 0;
+        CountingThrowingHandler.CtorCount = 0;
+
+        var config = new Dictionary<object, object>
+        {
+            ["machines"] = new List<object>
+            {
+                new Dictionary<object, object>
+                {
+                    ["id"] = "ShortCircuit-01",
+                    ["enabled"] = true,
+                    ["type"] = machineType,
+                    ["strategy"] = strategyType,
+                    ["handler"] = handlerType,
+                    ["transport"] = transportType,
+                    [machineType] = new Dictionary<object, object> { ["sweep_ms"] = 100 },
+                    [strategyType] = new Dictionary<object, object> { ["collectors"] = new List<object>() }
+                }
+            }
+        };
+
+        var machines = await Machines.CreateMachines(config);
+
+        var entry = Assert.Single(MachineStatusRegistry.Snapshot());
+        Assert.Equal("ShortCircuit-01", entry.MachineId);
+        Assert.Equal(MachineLifecycleState.Failed, entry.State);
+        Assert.Equal("transport", entry.Stage);
+        Assert.Equal(0, CountingThrowingStrategy.CtorCount);
+        Assert.Equal(0, CountingThrowingHandler.CtorCount);
+
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        await machines.RunAsync(cts.Token);
     }
 
     [Fact]

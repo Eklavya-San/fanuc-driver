@@ -68,4 +68,27 @@ public class MachineStatusRegistryTests : IDisposable
         var next = MachineStatusRegistry.Set("Mill-03", MachineLifecycleState.Initializing);
         Assert.Equal(1, next.Sequence);
     }
+
+    [Fact]
+    public void Set_isolates_throwing_subscriber_and_notifies_remaining_listeners()
+    {
+        var received = new List<MachineStatusEntry>();
+        void ThrowingHandler(MachineStatusEntry _) => throw new InvalidOperationException("listener boom");
+        void RecordingHandler(MachineStatusEntry entry) => received.Add(entry);
+
+        MachineStatusRegistry.StatusChanged += ThrowingHandler;
+        MachineStatusRegistry.StatusChanged += RecordingHandler;
+
+        try
+        {
+            var entry = MachineStatusRegistry.Set("Mill-01", MachineLifecycleState.Ok);
+            Assert.Equal(entry, Assert.Single(MachineStatusRegistry.Snapshot()));
+            Assert.Equal(entry, Assert.Single(received));
+        }
+        finally
+        {
+            MachineStatusRegistry.StatusChanged -= ThrowingHandler;
+            MachineStatusRegistry.StatusChanged -= RecordingHandler;
+        }
+    }
 }
