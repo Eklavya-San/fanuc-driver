@@ -18,6 +18,7 @@ public class VeneerNamesContractTests
     [InlineData("SpindleData.cs", VeneerNames.Spindle)]
     [InlineData("Macro.cs", VeneerNames.Macro)]
     [InlineData("Pmc.cs", VeneerNames.Pmc)]
+    [InlineData("ProgramUpload.cs", VeneerNames.ProgramUpload)]
     public void Veneer_constant_matches_collector_strategy_apply_name(string file, string expected)
     {
         var path = Path.Combine(FindRepoRoot(), "fanuc", "collectors", file);

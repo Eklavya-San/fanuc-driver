@@ -22,17 +22,40 @@ public sealed class SanitizingFloatConverter : JsonConverter
         }
     }
 
-    public override object? ReadJson(JsonReader reader, Type objectType, object? existingValue, JsonSerializer serializer) =>
-        reader.TokenType == JsonToken.Null
-            ? null
-            : Convert.ChangeType(reader.Value, Nullable.GetUnderlyingType(objectType) ?? objectType, CultureInfo.InvariantCulture);
+    public override object? ReadJson(JsonReader reader, Type objectType, object? existingValue, JsonSerializer serializer)
+    {
+        var underlyingType = Nullable.GetUnderlyingType(objectType);
+        if (reader.TokenType == JsonToken.Null)
+        {
+            if (underlyingType != null)
+                return null;
+
+            if (objectType == typeof(double))
+                return double.NaN;
+
+            return float.NaN;
+        }
+
+        if (reader.Value is null)
+            throw new JsonSerializationException(
+                $"Expected numeric value for {objectType.Name}, got token {reader.TokenType}.");
+
+        return Convert.ChangeType(reader.Value, underlyingType ?? objectType, CultureInfo.InvariantCulture);
+    }
 }
 
 public static class IpcJson
 {
     public static JsonSerializerSettings Settings { get; } = new()
     {
-        ContractResolver = new CamelCasePropertyNamesContractResolver(),
+        ContractResolver = new CamelCasePropertyNamesContractResolver
+        {
+            NamingStrategy = new CamelCaseNamingStrategy
+            {
+                ProcessDictionaryKeys = false,
+                OverrideSpecifiedNames = false
+            }
+        },
         Converters = { new SanitizingFloatConverter() },
         NullValueHandling = NullValueHandling.Include,
         ReferenceLoopHandling = ReferenceLoopHandling.Ignore

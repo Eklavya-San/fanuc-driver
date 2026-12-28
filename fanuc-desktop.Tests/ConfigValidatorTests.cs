@@ -85,4 +85,113 @@ public class ConfigValidatorTests
         var issues = ConfigValidator.Validate(new AppConfig { Machines = [m1, m2] });
         Assert.Contains(issues, i => i.Severity == ValidationSeverity.Error && i.Message.Contains("7878"));
     }
+
+    [Fact]
+    public void Disabled_machine_sharing_shdr_port_does_not_conflict()
+    {
+        var m1 = ValidMachine("M1");
+        m1.Transport = new ShdrTransportConfig { DeviceName = "m1", Port = 7878, HeartbeatMs = 10000 };
+        var m2 = ValidMachine("M2");
+        m2.Enabled = false;
+        m2.Transport = new ShdrTransportConfig { DeviceName = "m2", Port = 7878, HeartbeatMs = 10000 };
+        var issues = ConfigValidator.Validate(new AppConfig { Machines = [m1, m2] });
+        Assert.DoesNotContain(issues, i => i.Severity == ValidationSeverity.Error);
+    }
+
+    [Theory]
+    [InlineData("", false)]
+    [InlineData("Mill 01", false)]
+    [InlineData("Mill.01", false)]
+    [InlineData("Mill_01-A", true)]
+    [InlineData("a", true)]
+    public void Machine_id_must_match_allowed_pattern(string id, bool ok)
+    {
+        var issues = ConfigValidator.Validate(new AppConfig { Machines = [ValidMachine(id)] });
+        Assert.Equal(ok, !issues.Any(i => i.Severity == ValidationSeverity.Error && i.FieldPath == "id"));
+    }
+
+    [Fact]
+    public void Machine_id_exceeding_64_chars_is_an_error()
+    {
+        var issues = ConfigValidator.Validate(new AppConfig { Machines = [ValidMachine(new string('A', 65))] });
+        Assert.Contains(issues, i => i.Severity == ValidationSeverity.Error && i.FieldPath == "id");
+    }
+
+    [Fact]
+    public void Duplicate_machine_ids_case_insensitive_are_an_error()
+    {
+        var issues = ConfigValidator.Validate(new AppConfig
+        {
+            Machines = [ValidMachine("Mill-01"), ValidMachine("mill-01")]
+        });
+        Assert.Contains(issues, i => i.Severity == ValidationSeverity.Error && i.FieldPath == "id" && i.Message.Contains("Duplicate"));
+    }
+
+    [Theory]
+    [InlineData(63, false)]
+    [InlineData(64, true)]
+    [InlineData(512, true)]
+    public void Gcode_buffer_length_must_be_at_least_64(int length, bool ok)
+    {
+        var m = ValidMachine();
+        m.GCodeData.BufferLength = length;
+        var issues = ConfigValidator.Validate(new AppConfig { Machines = [m] });
+        Assert.Equal(ok, !issues.Any(i => i.Severity == ValidationSeverity.Error && i.FieldPath == "gcode.buffer_length"));
+    }
+
+    [Fact]
+    public void Null_machines_list_emits_error_without_throwing()
+    {
+        var config = new AppConfig { Machines = null! };
+        var issues = ConfigValidator.Validate(config);
+        Assert.Contains(issues, i => i.Severity == ValidationSeverity.Error && i.FieldPath == "machines");
+    }
+
+    [Fact]
+    public void Null_machine_entry_emits_error_without_throwing()
+    {
+        var config = new AppConfig { Machines = [null!] };
+        var issues = ConfigValidator.Validate(config);
+        Assert.Contains(issues, i => i.Severity == ValidationSeverity.Error && i.FieldPath == "machines[0]");
+    }
+
+    [Fact]
+    public void Null_nested_machine_sections_emit_errors_without_throwing()
+    {
+        var m = new MachineConfig
+        {
+            Id = "Null-01",
+            Endpoint = null!,
+            Strategy = null!,
+            GCodeData = null!,
+            MacroMap = null!,
+            PmcMap = null!,
+            Transport = null!
+        };
+
+        var issues = ConfigValidator.Validate(new AppConfig { Machines = [m] });
+
+        Assert.Contains(issues, i => i.Severity == ValidationSeverity.Error && i.FieldPath == "endpoint");
+        Assert.Contains(issues, i => i.Severity == ValidationSeverity.Error && i.FieldPath == "strategy");
+        Assert.Contains(issues, i => i.Severity == ValidationSeverity.Error && i.FieldPath == "gcode");
+        Assert.Contains(issues, i => i.Severity == ValidationSeverity.Error && i.FieldPath == "macro.map");
+        Assert.Contains(issues, i => i.Severity == ValidationSeverity.Error && i.FieldPath == "pmc.map");
+        Assert.Contains(issues, i => i.Severity == ValidationSeverity.Error && i.FieldPath == "transport");
+    }
+
+    [Fact]
+    public void Null_collectors_macro_pmc_entries_and_paths_emit_errors_without_throwing()
+    {
+        var m = ValidMachine("Null-02");
+        m.Strategy.Collectors = null!;
+        m.MacroMap = [null!, new MacroMapEntry { Id = "m1", Address = 100, Paths = null! }];
+        m.PmcMap = [null!];
+
+        var issues = ConfigValidator.Validate(new AppConfig { Machines = [m] });
+
+        Assert.Contains(issues, i => i.Severity == ValidationSeverity.Error && i.FieldPath == "strategy.collectors");
+        Assert.Contains(issues, i => i.Severity == ValidationSeverity.Error && i.FieldPath == "macro.map[0]");
+        Assert.Contains(issues, i => i.Severity == ValidationSeverity.Error && i.FieldPath == "macro.map[1].path");
+        Assert.Contains(issues, i => i.Severity == ValidationSeverity.Error && i.FieldPath == "pmc.map[0]");
+    }
 }

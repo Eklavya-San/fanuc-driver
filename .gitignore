@@ -7,5 +7,11 @@
 fanuc.sln.DotSettings.user
 fanuc/bin/
 fanuc/obj/
+fanuc-contracts/bin/
+fanuc-contracts/obj/
+fanuc-desktop/bin/
+fanuc-desktop/obj/
+fanuc-desktop.Tests/bin/
+fanuc-desktop.Tests/obj/
 test*
 ~*

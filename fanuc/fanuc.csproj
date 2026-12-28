@@ -18,7 +18,6 @@
         <LangVersion>13</LangVersion>
         <Nullable>enable</Nullable>
         <Product>fanuc-driver</Product>
-        <SelfContained Condition="'$(RuntimeIdentifier)' != ''">true</SelfContained>
         <Version>1.2.0</Version>
     </PropertyGroup>
 
@@ -36,6 +35,10 @@
       <Optimize>true</Optimize>
       <PlatformTarget>x86</PlatformTarget>
       <Prefer32bit>true</Prefer32bit>
+    </PropertyGroup>
+
+    <PropertyGroup>
+      <SelfContained Condition="'$(RuntimeIdentifier)' != ''">true</SelfContained>
     </PropertyGroup>
 
     <ItemGroup>

@@ -46,12 +46,26 @@ public static partial class ConfigValidator
         ArgumentNullException.ThrowIfNull(config);
 
         var issues = new List<ValidationIssue>();
+        if (config.Machines is null)
+        {
+            issues.Add(new("config", "machines", ValidationSeverity.Error,
+                "Machines list is required."));
+            return issues;
+        }
+
         var seenMachineIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var enabledShdrPorts = new Dictionary<int, string>();
 
         for (var i = 0; i < config.Machines.Count; i++)
         {
             var machine = config.Machines[i];
+            if (machine is null)
+            {
+                issues.Add(new($"machines[{i}]", $"machines[{i}]", ValidationSeverity.Error,
+                    "Machine configuration entry is required."));
+                continue;
+            }
+
             var machineLabel = string.IsNullOrWhiteSpace(machine.Id) ? $"machines[{i}]" : machine.Id;
 
             ValidateMachineId(machine.Id, machineLabel, seenMachineIds, issues);
@@ -92,10 +106,17 @@ public static partial class ConfigValidator
     }
 
     private static void ValidateEndpoint(
-        FanucEndpointConfig endpoint,
+        FanucEndpointConfig? endpoint,
         string machineLabel,
         List<ValidationIssue> issues)
     {
+        if (endpoint is null)
+        {
+            issues.Add(new(machineLabel, "endpoint", ValidationSeverity.Error,
+                "Fanuc endpoint configuration is required."));
+            return;
+        }
+
         if (!IsValidHost(endpoint.Ip))
         {
             issues.Add(new(machineLabel, "endpoint.ip", ValidationSeverity.Error,
@@ -126,13 +147,28 @@ public static partial class ConfigValidator
         string machineLabel,
         List<ValidationIssue> issues)
     {
-        if (machine.Strategy.Collectors.Count == 0)
+        if (machine.Strategy is null)
+        {
+            issues.Add(new(machineLabel, "strategy", ValidationSeverity.Error,
+                "Strategy configuration is required."));
+        }
+        else if (machine.Strategy.Collectors is null)
+        {
+            issues.Add(new(machineLabel, "strategy.collectors", ValidationSeverity.Error,
+                "Strategy collectors list is required."));
+        }
+        else if (machine.Strategy.Collectors.Count == 0)
         {
             issues.Add(new(machineLabel, "strategy.collectors", ValidationSeverity.Warning,
                 "No collectors configured; at least one collector is recommended."));
         }
 
-        if (machine.GCodeData.BufferLength < 64)
+        if (machine.GCodeData is null)
+        {
+            issues.Add(new(machineLabel, "gcode", ValidationSeverity.Error,
+                "GCodeData configuration is required."));
+        }
+        else if (machine.GCodeData.BufferLength < 64)
         {
             issues.Add(new(machineLabel, "gcode.buffer_length", ValidationSeverity.Error,
                 "GCodeData.buffer_length must be at least 64."));
@@ -140,16 +176,30 @@ public static partial class ConfigValidator
     }
 
     private static void ValidateMacroMap(
-        List<MacroMapEntry> macroMap,
+        List<MacroMapEntry>? macroMap,
         string machineLabel,
         List<ValidationIssue> issues)
     {
+        if (macroMap is null)
+        {
+            issues.Add(new(machineLabel, "macro.map", ValidationSeverity.Error,
+                "Macro map list is required."));
+            return;
+        }
+
         var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         for (var i = 0; i < macroMap.Count; i++)
         {
             var entry = macroMap[i];
             var prefix = $"macro.map[{i}]";
+
+            if (entry is null)
+            {
+                issues.Add(new(machineLabel, prefix, ValidationSeverity.Error,
+                    "Macro entry is required."));
+                continue;
+            }
 
             if (string.IsNullOrWhiteSpace(entry.Id))
             {
@@ -166,6 +216,13 @@ public static partial class ConfigValidator
             {
                 issues.Add(new(machineLabel, $"{prefix}.address", ValidationSeverity.Error,
                     $"Macro address must be between 0 and {short.MaxValue}."));
+            }
+
+            if (entry.Paths is null)
+            {
+                issues.Add(new(machineLabel, $"{prefix}.path", ValidationSeverity.Error,
+                    "Macro entry path list is required."));
+                continue;
             }
 
             if (entry.Paths.Count == 0)
@@ -191,16 +248,30 @@ public static partial class ConfigValidator
     }
 
     private static void ValidatePmcMap(
-        List<PmcMapEntry> pmcMap,
+        List<PmcMapEntry>? pmcMap,
         string machineLabel,
         List<ValidationIssue> issues)
     {
+        if (pmcMap is null)
+        {
+            issues.Add(new(machineLabel, "pmc.map", ValidationSeverity.Error,
+                "PMC map list is required."));
+            return;
+        }
+
         var seenIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
         for (var i = 0; i < pmcMap.Count; i++)
         {
             var entry = pmcMap[i];
             var prefix = $"pmc.map[{i}]";
+
+            if (entry is null)
+            {
+                issues.Add(new(machineLabel, prefix, ValidationSeverity.Error,
+                    "PMC entry is required."));
+                continue;
+            }
 
             if (string.IsNullOrWhiteSpace(entry.Id))
             {
