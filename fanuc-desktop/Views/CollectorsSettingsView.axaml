@@ -1,0 +1,121 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="FanucStudio.Desktop.Views.CollectorsSettingsView">
+  <TabControl SelectedIndex="{Binding SelectedSectionIndex}" TabStripPlacement="Left" Margin="0,8,0,0">
+    <TabItem Header="General &amp; Timing">
+      <ScrollViewer Padding="16">
+        <StackPanel Spacing="12" MaxWidth="520">
+          <TextBlock Text="General &amp; FOCAS Connection" FontSize="18" FontWeight="SemiBold" />
+          <StackPanel Spacing="4">
+            <TextBlock Text="IP Address / Hostname" Classes="muted" />
+            <TextBox Text="{Binding Ip}" />
+          </StackPanel>
+          <StackPanel Spacing="4">
+            <TextBlock Text="FOCAS Port" Classes="muted" />
+            <NumericUpDown Minimum="1" Maximum="65535" Value="{Binding Port}" />
+          </StackPanel>
+          <StackPanel Spacing="4">
+            <TextBlock Text="Timeout (seconds)" Classes="muted" />
+            <NumericUpDown Minimum="1" Maximum="60" Value="{Binding TimeoutSeconds}" />
+          </StackPanel>
+          <StackPanel Spacing="4">
+            <TextBlock Text="Sweep Interval (ms)" Classes="muted" />
+            <NumericUpDown Minimum="50" Maximum="60000" Value="{Binding SweepMs}" />
+          </StackPanel>
+          <CheckBox Content="Stay Connected" IsChecked="{Binding StayConnected}" />
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+
+    <TabItem Header="Collectors">
+      <ScrollViewer Padding="16">
+        <StackPanel Spacing="12">
+          <TextBlock Text="Collectors (12 Standard + 3 Dump)" FontSize="18" FontWeight="SemiBold" />
+          <ItemsControl ItemsSource="{Binding Collectors}">
+            <ItemsControl.ItemTemplate>
+              <DataTemplate>
+                <Border Classes="card" Margin="0,0,0,8" Padding="10">
+                  <DockPanel>
+                    <TextBlock DockPanel.Dock="Right" Text="{Binding Category}" Classes="muted" VerticalAlignment="Center" />
+                    <CheckBox IsChecked="{Binding IsEnabled}" VerticalAlignment="Center">
+                      <StackPanel>
+                        <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" />
+                        <TextBlock Text="{Binding Description}" Classes="muted" />
+                      </StackPanel>
+                    </CheckBox>
+                  </DockPanel>
+                </Border>
+              </DataTemplate>
+            </ItemsControl.ItemTemplate>
+          </ItemsControl>
+
+          <Border Classes="card" Padding="12">
+            <StackPanel Spacing="8">
+              <TextBlock Text="Inline Collector Options" FontWeight="SemiBold" />
+              <CheckBox Content="Alarms.stateful" IsChecked="{Binding AlarmsStateful}" />
+              <CheckBox Content="Messages.stateful" IsChecked="{Binding MessagesStateful}" />
+              <CheckBox Content="ProductionData.unsupported (read executing program fallback)" IsChecked="{Binding ProductionUnsupported}" />
+              <CheckBox Content="GCodeData.block_counter" IsChecked="{Binding GCodeBlockCounter}" />
+              <StackPanel Orientation="Horizontal" Spacing="8">
+                <TextBlock Text="GCodeData.buffer_length" VerticalAlignment="Center" />
+                <NumericUpDown Width="140" Minimum="64" Maximum="65536" Value="{Binding GCodeBufferLength}" />
+              </StackPanel>
+            </StackPanel>
+          </Border>
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+
+    <TabItem Header="Exclusions">
+      <DockPanel Margin="16">
+        <StackPanel DockPanel.Dock="Top" Orientation="Horizontal" Spacing="8" Margin="0,0,0,10">
+          <TextBlock Text="Path / Axis / Spindle Exclusions" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+          <Button Content="+ Add Path Exclusion" Command="{Binding AddExclusionCommand}" />
+        </StackPanel>
+        <TextBlock DockPanel.Dock="Top" Text="Use '%' to skip an entire path, or comma-separated axis/spindle names (e.g. Y, Z)." Classes="muted" Margin="0,0,0,8" />
+        <DataGrid ItemsSource="{Binding Exclusions}" AutoGenerateColumns="False">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="Path #" Binding="{Binding Path}" Width="90" />
+            <DataGridTextColumn Header="Items (comma-separated)" Binding="{Binding ItemsCsv}" Width="*" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </DockPanel>
+    </TabItem>
+
+    <TabItem Header="Handler Filters">
+      <StackPanel Margin="16" Spacing="12" MaxWidth="480">
+        <TextBlock Text="Handler Filters (FanucOne)" FontSize="18" FontWeight="SemiBold" />
+        <CheckBox Content="iso8601 timestamps" IsChecked="{Binding HandlerIso8601}" />
+        <CheckBox Content="change_only publishing" IsChecked="{Binding HandlerChangeOnly}" />
+        <CheckBox Content="skip_internal veneers" IsChecked="{Binding HandlerSkipInternal}" />
+      </StackPanel>
+    </TabItem>
+
+    <TabItem Header="External Subprograms">
+      <ScrollViewer Padding="16">
+        <StackPanel Spacing="10" MaxWidth="560">
+          <TextBlock Text="ProductionDataExternalSubprogramDetails" FontSize="18" FontWeight="SemiBold" />
+          <TextBlock Text="Files map (programNumber=filePath, one per line)" Classes="muted" />
+          <TextBox Text="{Binding ExtFilesText}" AcceptsReturn="True" Height="80" FontFamily="Consolas,Menlo,monospace" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBlock Text="Line Count" VerticalAlignment="Center" />
+            <NumericUpDown Width="120" Minimum="1" Maximum="10000" Value="{Binding ExtLineCount}" />
+            <CheckBox Content="Show lines" IsChecked="{Binding ExtShowLines}" />
+            <CheckBox Content="Keep lines" IsChecked="{Binding ExtKeepLines}" />
+            <CheckBox Content="Keep properties" IsChecked="{Binding ExtKeepProperties}" />
+          </StackPanel>
+          <TextBlock Text="Property regex map (key=regex, one per line)" Classes="muted" />
+          <TextBox Text="{Binding ExtPropertyMapText}" AcceptsReturn="True" Height="100" FontFamily="Consolas,Menlo,monospace" />
+        </StackPanel>
+      </ScrollViewer>
+    </TabItem>
+
+    <TabItem Header="YAML Preview">
+      <DockPanel Margin="16">
+        <TextBlock DockPanel.Dock="Top" Text="Expanded Long-Form YAML Preview (no cross-file aliases)" FontSize="15" FontWeight="SemiBold" Margin="0,0,0,8" />
+        <TextBox Text="{Binding YamlPreviewText}" IsReadOnly="True" AcceptsReturn="True"
+                 FontFamily="Consolas,Menlo,monospace" FontSize="12" />
+      </DockPanel>
+    </TabItem>
+  </TabControl>
+</UserControl>

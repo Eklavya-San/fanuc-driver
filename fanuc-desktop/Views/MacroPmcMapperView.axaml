@@ -1,0 +1,46 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             x:Class="FanucStudio.Desktop.Views.MacroPmcMapperView">
+  <DockPanel Margin="12">
+    <DockPanel DockPanel.Dock="Top" Margin="0,0,0,10">
+      <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="10">
+        <TextBlock Text="Macro &amp; PMC Mapper" FontSize="18" FontWeight="SemiBold" VerticalAlignment="Center" />
+        <TextBlock Text="{Binding MachineIdText}" Classes="muted" VerticalAlignment="Center" />
+      </StackPanel>
+      <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+        <Button Content="+ Add Row" Command="{Binding AddRowCommand}" Classes="accent" />
+        <Button Content="Delete" Command="{Binding DeleteSelectedRowCommand}" />
+        <Button Content="Import CSV" Click="OnImportCsvClick" />
+        <Button Content="Export CSV" Click="OnExportCsvClick" />
+      </StackPanel>
+    </DockPanel>
+
+    <TextBlock DockPanel.Dock="Bottom" Text="{Binding StatusMessage}" Classes="muted" Margin="0,6,0,0" />
+
+    <TabControl SelectedIndex="{Binding SelectedTabIndex}">
+      <TabItem Header="PMC Registers">
+        <DataGrid ItemsSource="{Binding PmcRows}" SelectedItem="{Binding SelectedPmcRow}" AutoGenerateColumns="False" Margin="0,8,0,0">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="200" />
+            <DataGridTextColumn Header="Address" Binding="{Binding Address}" Width="120" />
+            <DataGridTextColumn Header="Type (bit/byte/word/long/float32/float64)" Binding="{Binding Type}" Width="190" />
+            <DataGridTextColumn Header="Current Value" Binding="{Binding LiveValue}" IsReadOnly="True" Width="130" />
+            <DataGridTextColumn Header="Validation" Binding="{Binding ValidationMessage}" IsReadOnly="True" Width="*" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </TabItem>
+
+      <TabItem Header="Macro Variables">
+        <DataGrid ItemsSource="{Binding MacroRows}" SelectedItem="{Binding SelectedMacroRow}" AutoGenerateColumns="False" Margin="0,8,0,0">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="200" />
+            <DataGridTextColumn Header="Paths (;-sep or %)" Binding="{Binding PathsCsv}" Width="140" />
+            <DataGridTextColumn Header="Address (0..32767)" Binding="{Binding Address}" Width="140" />
+            <DataGridTextColumn Header="Current Value" Binding="{Binding LiveValue}" IsReadOnly="True" Width="130" />
+            <DataGridTextColumn Header="Validation" Binding="{Binding ValidationMessage}" IsReadOnly="True" Width="*" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</UserControl>

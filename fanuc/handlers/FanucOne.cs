@@ -1,4 +1,6 @@
+using System.Globalization;
 using l99.driver.@base;
+using l99.driver.fanuc.ipc;
 
 // ReSharper disable once CheckNamespace
 namespace l99.driver.fanuc.handlers;
@@ -24,6 +26,19 @@ public class FanucOne : Handler
 
     protected override async Task<dynamic?> OnDataArrivalAsync(Veneers veneers, Veneer veneer, dynamic? beforeArrival)
     {
+        var lastArrived = (object?)veneer.LastArrivedValue;
+        if (TelemetryTap.IsEnabled && lastArrived != null)
+        {
+            var (path, sliceKey) = ExtractMarker(veneer.Marker);
+            TelemetryTap.PublishData(
+                veneers.Machine.Id,
+                veneer.Name,
+                path,
+                sliceKey,
+                veneer.ArrivalDelta.TotalMilliseconds,
+                lastArrived);
+        }
+
         if (veneer.GetType().Name == "FocasPerf")
         {
             // always allow perf
@@ -134,6 +149,49 @@ public class FanucOne : Handler
 
     protected override async Task AfterSweepCompleteAsync(Machine machine, dynamic? onSweepComplete)
     {
+        if (TelemetryTap.IsEnabled)
+        {
+            TelemetryTap.PublishSweep(
+                machine.Id,
+                machine.StrategySuccess,
+                machine.StrategyHealthy,
+                (DateTime.UtcNow - _startTime).TotalMilliseconds);
+        }
+
         await machine.Transport.SendAsync("SWEEP_END", null, onSweepComplete);
+    }
+
+    private static (int? Path, string? SliceKey) ExtractMarker(IEnumerable<dynamic>? marker)
+    {
+        if (marker == null)
+            return (null, null);
+
+        int? path = null;
+        string? sliceKey = null;
+
+        foreach (var item in marker)
+        {
+            if (item == null)
+                continue;
+
+            var type = ((object)item).GetType();
+            var markerType = type.GetProperty("type")?.GetValue(item) as string;
+
+            if (string.Equals(markerType, "path", StringComparison.Ordinal))
+            {
+                var number = type.GetProperty("number")?.GetValue(item);
+                if (number != null)
+                    path = Convert.ToInt32(number, CultureInfo.InvariantCulture);
+            }
+            else if (string.Equals(markerType, "axis", StringComparison.Ordinal) ||
+                     string.Equals(markerType, "spindle", StringComparison.Ordinal))
+            {
+                var name = type.GetProperty("name")?.GetValue(item)?.ToString();
+                if (!string.IsNullOrEmpty(name))
+                    sliceKey = name;
+            }
+        }
+
+        return (path, sliceKey);
     }
 }

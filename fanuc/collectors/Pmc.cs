@@ -5,6 +5,109 @@ using System.Dynamic;
 namespace l99.driver.fanuc.collectors;
 
 
+public readonly record struct PmcRange(
+    short AdrType,
+    short DataType,
+    ushort StartNumber,
+    ushort EndNumber,
+    ushort Length,
+    int IodbPmcType,
+    int Bit);
+
+public static class PmcValueHelper
+{
+    public static PmcRange? ParseRange(string address, string type)
+    {
+        if (string.IsNullOrWhiteSpace(address) || address.Length < 2)
+            return null;
+
+        var adrType = ResolveAddressType(address[0]);
+
+        switch (type)
+        {
+            case "bit":
+            {
+                if (address.Length < 4 || address[^2] != '.')
+                    return null;
+
+                var bit = address[^1] - '0';
+                if (bit is < 0 or > 7)
+                    return null;
+
+                if (!ushort.TryParse(address.AsSpan(1, address.Length - 3), out var start))
+                    return null;
+
+                return new PmcRange(adrType, 0, start, start, 9, 0, bit);
+            }
+            case "byte":
+            {
+                if (!ushort.TryParse(address.AsSpan(1), out var start))
+                    return null;
+
+                return new PmcRange(adrType, 0, start, start, 9, 0, -1);
+            }
+            case "word":
+            {
+                if (!ushort.TryParse(address.AsSpan(1), out var start))
+                    return null;
+
+                return new PmcRange(adrType, 1, start, (ushort)(start + 1), 10, 1, -1);
+            }
+            case "long": // is long 4 or 8 bytes?
+            {
+                if (!ushort.TryParse(address.AsSpan(1), out var start))
+                    return null;
+
+                return new PmcRange(adrType, 2, start, (ushort)(start + 3), 12, 2, -1);
+            }
+            case "float32":
+            {
+                if (!ushort.TryParse(address.AsSpan(1), out var start))
+                    return null;
+
+                return new PmcRange(adrType, 4, start, (ushort)(start + 3), 12, 2, -1);
+            }
+            case "float64":
+            {
+                if (!ushort.TryParse(address.AsSpan(1), out var start))
+                    return null;
+
+                return new PmcRange(adrType, 5, start, (ushort)(start + 7), 16, 2, -1);
+            }
+            default:
+                return null;
+        }
+    }
+
+    public static double CombineFloat64(int lowWord, int highWord)
+    {
+        var bits = ((long)(uint)highWord << 32) | (uint)lowWord;
+        return BitConverter.Int64BitsToDouble(bits);
+    }
+
+    public static short ResolveAddressType(char adrLetter)
+    {
+        return adrLetter switch
+        {
+            'G' => 0,
+            'F' => 1,
+            'Y' => 2,
+            'X' => 3,
+            'A' => 4,
+            'R' => 5,
+            'T' => 6,
+            'K' => 7,
+            'C' => 8,
+            'D' => 9,
+            'M' => 10,
+            'N' => 11,
+            'E' => 11,
+            'Z' => 12,
+            _ => 0
+        };
+    }
+}
+
 public class Pmc : FanucMultiStrategyCollector
 {
     public Pmc(FanucMultiStrategy strategy, object configuration) : base(strategy, configuration)
@@ -23,64 +126,19 @@ public class Pmc : FanucMultiStrategyCollector
         foreach (var pmcEntry in Configuration["map"])
         {
             if (!new[] { "id", "address", "type" }.All(key => pmcEntry.ContainsKey(key))) continue;
-            
-            short adr_type = f_adr_type(pmcEntry["address"][0]);
-            short data_type = 0;
-            ushort s_number = 0;
-            ushort e_number = s_number;
-            ushort length = 9;
-            int IODBPMC_type = 0;
-            int bit = -1;
 
-            switch (pmcEntry["type"])
-            {
-                case "bit":
-                    s_number = ushort.Parse(pmcEntry["address"].Substring(1, pmcEntry["address"].Length - 3));
-                    e_number = s_number;
-                    bit = pmcEntry["address"][pmcEntry["address"].Length - 1] - '0';
-                    break;
-                case "byte":
-                    break;
-                case "word":
-                    data_type = 1;
-                    length = 10;
-                    s_number = ushort.Parse(pmcEntry["address"].Substring(1));
-                    e_number = (ushort)(s_number + 1);
-                    IODBPMC_type = 1;
-                    break;
-                case "long": // is long 4 or 8 bytes?
-                    data_type = 2;
-                    length = 12;
-                    s_number = ushort.Parse(pmcEntry["address"].Substring(1));
-                    e_number = (ushort)(s_number + 3);
-                    IODBPMC_type = 2;
-                    break;
-                case "float32":
-                    data_type = 4;
-                    length = 12;
-                    s_number = ushort.Parse(pmcEntry["address"].Substring(1));
-                    e_number = (ushort)(s_number + 3);
-                    IODBPMC_type = 2;
-                    break;
-                case "float64":
-                    data_type = 5;
-                    length = 16;
-                    s_number = ushort.Parse(pmcEntry["address"].Substring(1));
-                    e_number = (ushort)(s_number + 7);
-                    IODBPMC_type = 2;
-                    break;
-                default:
-                    // unsupported
-                    continue;
-            }
-            
-            var nr = await Strategy.Platform.RdPmcRngAsync(adr_type, data_type, s_number, e_number, length, IODBPMC_type);
+            var range = PmcValueHelper.ParseRange((string)pmcEntry["address"], (string)pmcEntry["type"]);
+            if (range is null)
+                continue;
+
+            var r = range.Value;
+            var nr = await Strategy.Platform.RdPmcRngAsync(r.AdrType, r.DataType, r.StartNumber, r.EndNumber, r.Length, r.IodbPmcType);
             dynamic value;
 
             switch (pmcEntry["type"])
             {
                 case "bit":
-                    value = (nr.response.pmc_rdpmcrng.buf.cdata[0] >> bit) &1;
+                    value = (nr.response.pmc_rdpmcrng.buf.cdata[0] >> r.Bit) & 1;
                     break;
                 case "byte":
                     value = nr.response.pmc_rdpmcrng.buf.cdata[0];
@@ -95,7 +153,9 @@ public class Pmc : FanucMultiStrategyCollector
                     value = BitConverter.Int32BitsToSingle(nr.response.pmc_rdpmcrng.buf.ldata[0]);
                     break;
                 case "float64":
-                    value = BitConverter.Int64BitsToDouble(nr.response.pmc_rdpmcrng.buf.ldata[0]);
+                    value = PmcValueHelper.CombineFloat64(
+                        (int)nr.response.pmc_rdpmcrng.buf.ldata[0],
+                        (int)nr.response.pmc_rdpmcrng.buf.ldata[1]);
                     break;
                 default:
                     // unsupported
@@ -115,42 +175,5 @@ public class Pmc : FanucMultiStrategyCollector
             new dynamic[]
             {
             });
-    }
-
-    private short f_adr_type(char adr_letter)
-    {
-        switch(adr_letter)
-        {
-            case 'G':
-                return 0;
-            case 'F':
-                return 1;
-            case 'Y':
-                return 2;
-            case 'X':
-                return 3;
-            case 'A':
-                return 4;
-            case 'R':
-                return 5;
-            case 'T':
-                return 6;
-            case 'K':
-                return 7;
-            case 'C':
-                return 8;
-            case 'D':
-                return 9;
-            case 'M':
-                return 10;
-            case 'N':
-                return 11;
-            case 'E':
-                return 11;
-            case 'Z':
-                return 12;
-            default:
-                return 0;
-        }
     }
 }

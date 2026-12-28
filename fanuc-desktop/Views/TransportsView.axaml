@@ -1,0 +1,137 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:models="using:FanucStudio.Contracts.Models"
+             x:Class="FanucStudio.Desktop.Views.TransportsView">
+  <ScrollViewer Padding="16">
+    <StackPanel Spacing="16" MaxWidth="820">
+      <StackPanel Orientation="Horizontal" Spacing="10">
+        <TextBlock Text="Output Transports" FontSize="20" FontWeight="SemiBold" />
+        <TextBlock Text="{Binding MachineIdText}" Classes="muted" VerticalAlignment="Center" />
+      </StackPanel>
+
+      <!-- 5 Selector Cards -->
+      <WrapPanel Orientation="Horizontal">
+        <Button Command="{Binding SelectKindCommand}" CommandParameter="{x:Static models:TransportKind.Null}" Margin="0,0,10,10" Padding="16,12" Width="148">
+          <StackPanel Spacing="2">
+            <TextBlock Text="Null" FontWeight="SemiBold" />
+            <TextBlock Text="Local only" Classes="muted" />
+          </StackPanel>
+        </Button>
+        <Button Command="{Binding SelectKindCommand}" CommandParameter="{x:Static models:TransportKind.Mqtt}" Margin="0,0,10,10" Padding="16,12" Width="148">
+          <StackPanel Spacing="2">
+            <TextBlock Text="MQTT JSON" FontWeight="SemiBold" />
+            <TextBlock Text="TCP / WS broker" Classes="muted" />
+          </StackPanel>
+        </Button>
+        <Button Command="{Binding SelectKindCommand}" CommandParameter="{x:Static models:TransportKind.SparkplugB}" Margin="0,0,10,10" Padding="16,12" Width="148">
+          <StackPanel Spacing="2">
+            <TextBlock Text="SparkplugB" FontWeight="SemiBold" />
+            <TextBlock Text="IIoT namespace" Classes="muted" />
+          </StackPanel>
+        </Button>
+        <Button Command="{Binding SelectKindCommand}" CommandParameter="{x:Static models:TransportKind.InfluxLp}" Margin="0,0,10,10" Padding="16,12" Width="148">
+          <StackPanel Spacing="2">
+            <TextBlock Text="InfluxDB LP" FontWeight="SemiBold" />
+            <TextBlock Text="HTTP Line Proto" Classes="muted" />
+          </StackPanel>
+        </Button>
+        <Button Command="{Binding SelectKindCommand}" CommandParameter="{x:Static models:TransportKind.Shdr}" Margin="0,0,10,10" Padding="16,12" Width="148">
+          <StackPanel Spacing="2">
+            <TextBlock Text="MTConnect SHDR" FontWeight="SemiBold" />
+            <TextBlock Text="Local adapter" Classes="muted" />
+          </StackPanel>
+        </Button>
+      </WrapPanel>
+
+      <!-- Null Form -->
+      <Border Classes="card" IsVisible="{Binding IsNullSelected}">
+        <TextBlock Text="Null transport keeps telemetry local to Fanuc Driver Studio without publishing to external brokers." TextWrapping="Wrap" />
+      </Border>
+
+      <!-- MQTT Form -->
+      <Border Classes="card" IsVisible="{Binding IsMqttSelected}">
+        <StackPanel Spacing="10">
+          <TextBlock Text="MQTT JSON Settings" FontWeight="SemiBold" FontSize="15" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <ComboBox Width="100" ItemsSource="{Binding NetTypes}" SelectedItem="{Binding MqttNetType}" />
+            <TextBox Width="260" Watermark="Broker Host / IP" Text="{Binding MqttIp}" />
+            <NumericUpDown Width="130" Minimum="1" Maximum="65535" Value="{Binding MqttPort}" />
+          </StackPanel>
+          <TextBox Watermark="Topic template" Text="{Binding MqttTopic}" />
+          <CheckBox Content="Publish device model" IsChecked="{Binding MqttPublishModel}" />
+          <CheckBox Content="Anonymous connection" IsChecked="{Binding MqttAnonymous}" />
+          <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding !MqttAnonymous}">
+            <TextBox Width="220" Watermark="Username" Text="{Binding MqttUser}" />
+            <TextBox Width="220" Watermark="Password" Text="{Binding MqttPassword}" PasswordChar="•" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- SparkplugB Form -->
+      <Border Classes="card" IsVisible="{Binding IsSparkplugSelected}">
+        <StackPanel Spacing="10">
+          <TextBlock Text="SparkplugB Settings" FontWeight="SemiBold" FontSize="15" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBox Width="160" Watermark="scada_id" Text="{Binding SpbScadaId}" />
+            <TextBox Width="160" Watermark="group_id" Text="{Binding SpbGroupId}" />
+            <TextBox Width="160" Watermark="node_id" Text="{Binding SpbNodeId}" />
+            <TextBox Width="160" Watermark="device_id" Text="{Binding SpbDeviceId}" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <ComboBox Width="100" ItemsSource="{Binding NetTypes}" SelectedItem="{Binding SpbNetType}" />
+            <TextBox Width="260" Watermark="Broker Host / IP" Text="{Binding SpbIp}" />
+            <NumericUpDown Width="130" Minimum="1" Maximum="65535" Value="{Binding SpbPort}" />
+            <NumericUpDown Width="130" Minimum="1" Maximum="300" Value="{Binding SpbReconnectSeconds}" />
+          </StackPanel>
+          <CheckBox Content="Anonymous connection" IsChecked="{Binding SpbAnonymous}" />
+          <StackPanel Orientation="Horizontal" Spacing="10" IsVisible="{Binding !SpbAnonymous}">
+            <TextBox Width="220" Watermark="Username" Text="{Binding SpbUser}" />
+            <TextBox Width="220" Watermark="Password" Text="{Binding SpbPassword}" PasswordChar="•" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- InfluxLP Form -->
+      <Border Classes="card" IsVisible="{Binding IsInfluxSelected}">
+        <StackPanel Spacing="10">
+          <TextBlock Text="InfluxDB Line Protocol Settings" FontWeight="SemiBold" FontSize="15" />
+          <TextBox Watermark="Host (e.g. http://localhost:8086)" Text="{Binding InfluxHost}" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBox Width="220" Watermark="Org" Text="{Binding InfluxOrg}" />
+            <TextBox Width="220" Watermark="Bucket" Text="{Binding InfluxBucket}" />
+          </StackPanel>
+          <TextBox Watermark="API Token" Text="{Binding InfluxToken}" PasswordChar="•" />
+        </StackPanel>
+      </Border>
+
+      <!-- SHDR Form -->
+      <Border Classes="card" IsVisible="{Binding IsShdrSelected}">
+        <StackPanel Spacing="10">
+          <TextBlock Text="MTConnect SHDR Settings" FontWeight="SemiBold" FontSize="15" />
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <TextBox Width="220" Watermark="device_key" Text="{Binding ShdrDeviceKey}" />
+            <TextBox Width="260" Watermark="device_name" Text="{Binding ShdrDeviceName}" />
+          </StackPanel>
+          <StackPanel Orientation="Horizontal" Spacing="10">
+            <NumericUpDown Width="140" Minimum="1" Maximum="65535" Value="{Binding ShdrPort}" />
+            <NumericUpDown Width="160" Minimum="1000" Maximum="60000" Value="{Binding ShdrHeartbeatMs}" />
+            <CheckBox Content="Filter duplicates" IsChecked="{Binding ShdrFilterDuplicates}" VerticalAlignment="Center" />
+          </StackPanel>
+        </StackPanel>
+      </Border>
+
+      <!-- Test Connection -->
+      <StackPanel Orientation="Horizontal" Spacing="12">
+        <Button Content="Test Connection" Command="{Binding TestConnectionCommand}" Classes="accent" />
+        <TextBlock Text="{Binding TestResultText}" VerticalAlignment="Center" TextWrapping="Wrap"
+                   IsVisible="{Binding HasTestResult}" />
+      </StackPanel>
+
+      <!-- Collapsible Advanced Scriban Templates -->
+      <Expander Header="Advanced Scriban Templates (expanded inline into config.machines.yml)">
+        <TextBox Text="{Binding AdvancedTemplatesText}" AcceptsReturn="True" MinHeight="180"
+                 FontFamily="Consolas,Menlo,monospace" FontSize="12" Margin="0,8,0,0" />
+      </Expander>
+    </StackPanel>
+  </ScrollViewer>
+</UserControl>
