@@ -6,8 +6,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using FanucStudio.Contracts.Models;
 using FanucStudio.Contracts.Serialization;
+using FanucStudio.Contracts.Yaml;
 using l99.driver.@base;
 using l99.driver.fanuc.ipc;
+using l99.driver.fanuc.simulation;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Hosting.WindowsServices;
@@ -141,9 +143,21 @@ public class FanucService : BackgroundService
                 () => _lifetime?.StopApplication(),
                 eofCts.Token);
 
-            var config = await Bootstrap.Start(_args);
-            Machines machines = await Machines.CreateMachines(config);
-            await machines.RunAsync(stoppingToken);
+            if (_options.Simulate)
+            {
+                var configDir = Directory.GetCurrentDirectory();
+                var appConfig = ConfigYamlSerializer.Load(
+                    ReadFileIfExists(Path.Combine(configDir, "config.system.yml")),
+                    ReadFileIfExists(Path.Combine(configDir, "config.user.yml")),
+                    ReadFileIfExists(Path.Combine(configDir, "config.machines.yml")));
+                await SimulatedMachineRunner.RunAsync(appConfig, stoppingToken);
+            }
+            else
+            {
+                var config = await Bootstrap.Start(_args);
+                Machines machines = await Machines.CreateMachines(config);
+                await machines.RunAsync(stoppingToken);
+            }
 
             // Empty-list guard: keep IPC server alive if no enabled machines are running.
             if (!stoppingToken.IsCancellationRequested)
@@ -177,5 +191,8 @@ public class FanucService : BackgroundService
             _ = eofTask;
         }
     }
+
+    private static string ReadFileIfExists(string path) =>
+        File.Exists(path) ? File.ReadAllText(path) : string.Empty;
 }
 #pragma warning restore CS1998
