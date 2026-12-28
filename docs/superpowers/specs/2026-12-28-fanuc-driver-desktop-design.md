@@ -48,13 +48,18 @@ Zero UI dependencies and zero native FOCAS dependencies. Shared directly by `fan
 Existing standalone CLI / Windows Service behavior MUST remain unchanged when launched without the new flags.
 - **CLI flags** parsed in `Program.cs`:
   - `--config-dir <path>`: Sets `Directory.SetCurrentDirectory(path)` (defaults to `AppDomain.CurrentDomain.BaseDirectory` when omitted). Required because `C:\Program Files\...` and Linux AppImage/`/opt/...` are read-only.
-  - `--ipc-port <port>`: Enables the loopback-only HTTP/WebSocket IPC server on `127.0.0.1:<port>`.
-  - `--ipc-token <hex>`: Required whenever `--ipc-port` is specified; authenticates all IPC endpoints.
-  - `--simulate`: Runs `SimulatedMachineRunner` instead of native FOCAS calls, emitting synthetic telemetry for 4 sample machines (`Mill-01` 31i-B5, `Lathe-02` 0i-TF, `VMC-03` 0i-D, `Grinder-04` 18i-MB) through the exact same `TelemetryTap` → WebSocket pipeline.
+  - `--ipc-port <port>`: Enables the loopback-only HTTP/WebSocket IPC server on `127.0.0.1:<port>`. No secret is passed on the command line or via environment variables; the bearer token is delivered over the stdin pipe (see §4.4).
+  - `--simulate`: Runs `SimulatedMachineRunner` instead of native FOCAS calls. It reads the **configured enabled machines** from `config.machines.yml` and generates deterministic synthetic telemetry matching each machine's enabled collectors, `sweep_ms`, `path`/`exclusions`, `Macro.map`, and `Pmc.map` entries, flowing through the exact same `TelemetryTap` → WebSocket pipeline.
 - **Telemetry tap (`TelemetryTap`):**
   - Static/singleton bounded `Channel<TelemetryEnvelope>` (capacity 2,048, `BoundedChannelFullMode.DropOldest`) — disabled (no-op) when `--ipc-port` is not set.
-  - Hooked in `FanucOne.cs` at `AfterDataArrivalAsync`, `AfterDataChangeAsync`, and `AfterSweepCompleteAsync` so the desktop dashboard receives live data **even when `Null`, `InfluxLP`, `SHDR`, or `SpB` transport is configured**, and independently of `change_only`.
-  - `TelemetryTap.Publish(...)` is invoked inside `OnDataArrivalAsync` (for every non-null `veneer.LastArrivedValue`, regardless of `change_only` or `skip_internal`) and `AfterSweepCompleteAsync` (for `SWEEP_END`). Transport publishing behavior remains 100% unchanged.
+  - Hooked in `FanucOne.cs` at **two places only** (zero duplicate emissions):
+    1. Inside `OnDataArrivalAsync`, **before** any early returns (`change_only` / `skip_internal`), publishing `veneer.LastArrivedValue` when non-null.
+    2. Inside `AfterSweepCompleteAsync`, publishing `SWEEP_END` (`online`, `healthy`, `uptime_ms`).
+  - Transport publishing behavior (`AfterDataArrivalAsync` / `AfterDataChangeAsync`) remains 100% unchanged.
+- **Machine initialization failure reporting:**
+  - Because `base-driver`'s `Machines.CreateMachines(config)` logs and swallows per-machine creation exceptions, a bad config entry could otherwise vanish silently from the dashboard.
+  - Immediately around `Machines.CreateMachines(config)` in `Program.cs`, record all enabled machine IDs from `config.machines.yml`, capture any `ERROR`/`FATAL` NLog entries emitted during creation, and reconcile instantiated machine IDs against configured enabled IDs (once the `base-driver` submodule is initialized, also capture the direct exception message if `Machines.cs` exposes it).
+  - Publish an `INIT` IPC event (`ok` or `failed` with reason) for every configured enabled machine and include `failedMachines` in `GET /health`. The UI displays failed entries as red **`Failed to Load`** cards on the Live Dashboard with links to **Machines Manager** and **Logs**.
 - **Targeted upstream collector bug fixes (in scope):**
   - `fanuc/collectors/Pmc.cs`: `case "byte":` currently leaves `s_number = 0` instead of parsing `ushort.Parse(address.Substring(1))`. Fix this so `byte` PMC mappings read the requested address.
   - `fanuc/collectors/Pmc.cs`: `case "float64":` currently passes `nr.response.pmc_rdpmcrng.buf.ldata[0]` (32-bit int) to `BitConverter.Int64BitsToDouble`. Fix to combine the two 32-bit words (`ldata[0]` and `ldata[1]`) into a 64-bit integer matching Fanuc PMC byte order, covered by a unit test on the helper.
@@ -64,9 +69,9 @@ Existing standalone CLI / Windows Service behavior MUST remain unchanged when la
 - **Libraries:** `Avalonia` + `Avalonia.Desktop`, `FluentAvaloniaUI` (for crisp Windows/Linux native consistency), `CommunityToolkit.Mvvm`, `LiveChartsCore.SkiaSharpView.Avalonia` (for rolling charts on Diagnostics/Detail), `YamlDotNet` (via `fanuc-contracts`).
 - **Core services:**
   - `ConfigRepository`: Loads/saves YAML files in the user-writable config dir with atomic writes and `.bak` backups; manages `studio-settings.json`.
-  - `SidecarProcessManager`: Selects sidecar binary (`drivers/win-x86/fanuc.exe`, `drivers/win-x64/fanuc.exe`, or `drivers/linux-x64/fanuc`), generates ephemeral loopback port + 32-byte random token, spawns child process, attaches Windows Job Object (`KILL_ON_JOB_CLOSE`) on Windows or SIGTERM/parent-exit handling on Linux, captures stdout/stderr to an in-memory ring buffer (5,000 lines), polls `/health`, calls `POST /shutdown` on stop/quit, and implements crash backoff.
+  - `SidecarProcessManager`: Selects sidecar binary (`drivers/win-x86/fanuc.exe`, `drivers/win-x64/fanuc.exe`, or `drivers/linux-x64/fanuc`), generates a per-launch 32-byte random token, spawns the child with `--config-dir <path> --ipc-port 0` (plus `--simulate` when enabled) and redirected stdin/stdout/stderr, writes `{"token":"<hex>"}\n` over stdin immediately (holding stdin open), attaches Windows Job Object (`KILL_ON_JOB_CLOSE`) on Windows, captures stdout/stderr to an in-memory ring buffer (5,000 lines), waits for `IPC_READY {"port":...}` on stdout, polls `/health`, calls `POST /shutdown` on stop/quit, and implements crash backoff.
   - `TelemetryClient`: `ClientWebSocket` connecting to `ws://127.0.0.1:<port>/ws` with `Authorization: Bearer <token>`, deserializing envelopes into `TelemetryStore`.
-  - `TelemetryStore`: Thread-safe concurrent store keyed by `(machineId, pathNumber, veneerName, sliceKey)` plus latest `SweepState` and `FocasPerf` per machine. Batches UI notifications at 10 Hz (`DispatcherTimer`, 100 ms interval) so high-frequency sweeps never freeze the UI thread.
+  - `TelemetryStore`: Thread-safe concurrent store keyed by `(machineId, pathNumber, veneerName, sliceKey)` plus latest `SweepState`, `InitStatus`, and `FocasPerf` per machine. Tracks per-entry `LastArrivedAtUtc` and marks readings **Stale** or **Unavailable** on expiration/failed reads (see §5.1). Batches UI notifications at 10 Hz (`DispatcherTimer`, 100 ms interval) so high-frequency sweeps never freeze the UI thread.
   - `ConnectionTester`: Pre-apply diagnostic checks — TCP port probe for FOCAS endpoints (`ip:port`), MQTT broker TCP/WS connect check, InfluxDB `/health` HTTP check, and SHDR local port bind check.
   - `TrayService`: Avalonia `TrayIcon` with menu items (`Open Studio`, `Start Collector` / `Stop Collector`, `Restart Collector`, `Quit`). Closing the main window hides it instead of exiting while minimizing to tray is enabled.
 
@@ -83,7 +88,7 @@ All 7 screens follow the approved recommended layouts:
 
 | # | Screen | Layout | Key Elements & Interactions |
 |---|---|---|---|
-| 1 | **Live Dashboard** | **Status Cards Grid (A)** | Summary pills (`Running`, `Hold`, `Alarm`, `Offline`), search box, status filter dropdown, `+ Machine` shortcut. Responsive card grid per enabled machine showing mode/execution badge, CNC model & endpoint, active program, spindle RPM/load bar, parts progress bar, F/R/S overrides, sweep latency (ms), and active alarm banner. Clicking a card opens **Machine Live Detail**. |
+| 1 | **Live Dashboard** | **Status Cards Grid (A)** | Summary pills (`Running`, `Hold`, `Alarm`, `Failed/Offline`), search box, status filter dropdown, `+ Machine` shortcut. Responsive card grid per enabled machine showing mode/execution badge, CNC model & endpoint, active program, spindle RPM/load bar, parts progress bar, F/R/S overrides, sweep latency (ms), staleness indicator, and active alarm or `Failed to Load` banner. Empty state when `machines: []` offers **Add Machine** and **Seed 4 Demo Machines** (credential-free, `Null` transport). Clicking a card opens **Machine Live Detail**. |
 | 2 | **Machine Live Detail** | **Tabbed Telemetry Console (A)** | Sticky header (`Machine ID`, model, path selector, mode, execution, E-stop, active tool, sweep ms). Tabs: **Overview** (state, overrides, timers, production KPIs, active program), **Axes & Spindles** (DRO table for abs/mach/dist/rel + servo/coder temps + loads; spindle cards), **Alarms & Messages** (active/cleared stateful lists with timestamps), **G-Code** (current executing block buffer), **Macro & PMC** (live table of mapped entries), **Diagnostics** (`FocasPerf` sweep history chart + failed methods + raw latest JSON snapshot). |
 | 3 | **Machines Manager** | **Master–Detail Split Configurator (B)** | Left list of all configured machines with search, health dot, enabled toggle, `+ New`, `Duplicate`, and `Delete`, plus unsaved-change dot per machine. Right pane hosts tabbed editing (`Connection`, `Collectors`, `Output`, `Macro & PMC`, `YAML Preview`) and bottom `Save Draft` / `Discard` / `Apply & Restart` bar. |
 | 4 | **Collectors & Connection** | **Sub-Nav Settings Workbench (B)** | Integrated into the Machines Manager right pane (and deep-linkable). Left mini-nav switches between: **General & Timing** (`ip`, `port`, `timeout_s`, `sweep_ms`, `stay_connected`), **Collectors** (checklist for all standard + dump collectors with inline options: `Alarms.stateful`, `Messages.stateful`, `ProductionData.unsupported`, `GCodeData.block_counter` & `buffer_length`), **Path/Axis Exclusions** (per-path skip list / `%` whole path), **Handler Filters** (`change_only`, `iso8601`, `skip_internal`), **External Subprograms** (`ProductionDataExternalSubprogramDetails` file map, line count/show/keep, regex properties), and **YAML Preview**. |
@@ -103,7 +108,7 @@ Created automatically on first launch by copying baseline files from bundled `de
 Files stored:
 - `config.system.yml` — shipped defaults with standard anchors (`default-influx-transformers`, `default-shdr-model-genny`, `default-shdr-transformers`, base transport/machine anchors).
 - `config.user.yml` — kept valid for `fanuc-driver` compatibility (minimal valid YAML section).
-- `config.machines.yml` — machines managed in **long form** (`enabled`, `type`, `strategy`, `handler`, `transport`, and per-component sections).
+- `config.machines.yml` — shipped **empty** (`machines: []`) with zero sample machines, credentials, or enabled dummy entries; machines added by the user are written in **long form** (`enabled`, `type`, `strategy`, `handler`, `transport`, and per-component sections). (`examples/windows/config.machines.yml` is kept strictly for documentation and test fixtures.)
 - `nlog.config` — writes rotating logs to `<config-dir>/logs/driver.${shortdate}.log` and stdout.
 - `studio-settings.json` — desktop-only settings (`driverArch`: `Auto | X86 | X64`, `simulateMode`: `bool`, `minimizeToTray`: `bool`, `theme`: `System | Light | Dark`, `lastSelectedMachineId`).
 - `backups/` — keeps the last 10 timestamped `config.machines.<yyyyMMdd-HHmmss>.yml.bak` files.
@@ -112,16 +117,15 @@ Files stored:
 1. User edits draft config in memory (`ConfigDraft`).
 2. `ConfigValidator` runs continuously and displays field-level errors and a summary banner. **Apply & Restart** is blocked when any `Error`-severity issue exists (`Warning` issues allow apply after confirmation).
 3. On **Apply & Restart**:
-   - Copy current `config.machines.yml` into `backups/`.
-   - Serialize new YAML to `config.machines.yml.tmp`, flush (`FileStream.Flush(flushToDisk: true)`), then atomically replace via `File.Move(tmp, target, overwrite: true)`.
-   - On Linux, enforce `0600` file permissions on `config.machines.yml`.
-   - Restart the sidecar cleanly (`POST /shutdown` with 5s grace → kill fallback → spawn new sidecar → wait for `/health` within 10s → reconnect `/ws`).
+   - Copy current `config.machines.yml` into `backups/` (on Linux, create both the `.tmp` file and every `.bak` file with `UnixFileMode.UserRead | UnixFileMode.UserWrite` / `0600` at creation time inside a `0700` `backups/` directory — never create world-readable and `chmod` afterward).
+   - Serialize new YAML to `config.machines.yml.tmp` (with `0600` creation mode on Linux), flush (`FileStream.Flush(flushToDisk: true)`), then atomically replace via `File.Move(tmp, target, overwrite: true)`.
+   - Restart the sidecar cleanly (`POST /shutdown` with 5s grace → kill fallback → spawn new sidecar → send token via stdin → wait for `IPC_READY` and `/health` within 10s → reconnect `/ws`).
 
 ### 4.3 Validation Rules
 - **Machine ID:** required, unique, matches `^[A-Za-z0-9_-]{1,64}$`.
 - **Fanuc endpoint:** valid IPv4/IPv6/hostname, port `1..65535`, `timeout_s > 0` (`1..60`), `sweep_ms >= 50`.
 - **Collectors:** at least one collector recommended (empty list produces warning). `GCodeData.buffer_length >= 64`.
-- **Macro map:** unique `id` per machine; `address` integer `>= 0`; `path` non-empty list of positive path integers or `"%"` (warns if empty because `Macro.cs` skips empty paths).
+- **Macro map:** unique `id` per machine; `address` integer in **`0..32767`** (matches the `(short)` cast in `fanuc/collectors/Macro.cs` and prevents signed `Int16` overflow); `path` non-empty list of positive path integers or `"%"` (warns if empty because `Macro.cs` skips empty paths).
 - **PMC map:** unique `id` per machine; `type` in `{bit, byte, word, long, float32, float64}`; `address` matches `^[GFYXARTKCDMNEZ]\d+\.[0-7]$` for `bit` and `^[GFYXARTKCDMNEZ]\d+$` for all other types (matching all 14 `f_adr_type` prefixes in `fanuc/collectors/Pmc.cs`).
 - **Transports:**
   - `MQTT`: `net.type` in `{tcp, ws}`, valid `ip`, port `1..65535`, non-empty `topic`; when `anonymous: false`, non-empty `user`.
@@ -129,18 +133,25 @@ Files stored:
   - `InfluxLP`: valid HTTP/HTTPS `host` URI, non-empty `org`, `bucket`, and `token`.
   - `SHDR`: valid `device_name`, port `1..65535`, `heartbeat_ms >= 1000`. Two enabled machines MUST NOT share the same SHDR listening port (validator error).
 
-### 4.4 Loopback IPC Contract
-The sidecar runs an embedded **`System.Net.HttpListener`** on `http://127.0.0.1:<port>/` with built-in `HttpListenerContext.AcceptWebSocketAsync` — zero new NuGet packages, works identically on `win-x86`, `win-x64`, and `linux-x64` self-contained builds.
+### 4.4 Loopback IPC Contract & Stdin Token Handshake
+The sidecar runs an embedded **`System.Net.HttpListener`** on `http://127.0.0.1:<port>/` with built-in `HttpListenerContext.AcceptWebSocketAsync` — zero new NuGet packages, works on `linux-x64`, `win-x86`, and `win-x64` self-contained builds.
+
+**Windows non-admin gate & fallback:** During Windows implementation, verify `HttpListener` binds `http://127.0.0.1:<port>/` under a **standard non-administrator** Windows account with no `netsh http add urlacl` reservation. If non-admin Windows rejects the bind with `HttpListenerException` (error 5 / Access Denied), switch the sidecar IPC host to loopback-only Kestrel (`<FrameworkReference Include="Microsoft.AspNetCore.App" />` — zero extra NuGet packages).
+
+**Startup handshake (no secret on command line):**
+1. Parent spawns sidecar with `--ipc-port 0` (plus `--config-dir <path>` and optional `--simulate`) and redirected `stdin`/`stdout`/`stderr`.
+2. Parent writes one UTF-8 line to `stdin`: `{"token":"<64-hex-chars>"}\n` and keeps `stdin` open for the child's lifetime.
+3. Sidecar reads the first line from `stdin` (5s timeout; exits non-zero if missing/malformed), allocates a free loopback port via a temporary `TcpListener(IPAddress.Loopback, 0)` (stopping it and binding the HTTP server, retrying up to 5 times on collision), and prints `IPC_READY {"port":51842}\n` to `stdout` before starting machine collection.
+4. Thereafter, `stdin` EOF acts as a cross-platform parent-death trigger causing the sidecar to initiate clean shutdown.
 
 Endpoints (all require `Authorization: Bearer <token>`, returning `401 Unauthorized` otherwise):
 - `GET /health` → `200 application/json`:
-  `{ "pid": 14820, "version": "1.2.0", "arch": "x64", "simulate": false, "uptimeMs": 12450, "machines": ["Mill-01", "Lathe-02"] }`
+  `{ "pid": 14820, "version": "1.2.0", "arch": "x64", "simulate": false, "uptimeMs": 12450, "machines": ["Mill-01"], "failedMachines": [{ "machineId": "Bad-02", "error": "Invalid transport config: ..." }] }`
 - `GET /ws` → WebSocket stream of UTF-8 JSON frames:
+  - `INIT`: `{ "kind": "init", "machineId": "Bad-02", "status": "failed", "error": "...", "timestampMs": 1735404000000 }` (`status`: `"ok"` | `"failed"`)
   - `SWEEP_END`: `{ "kind": "sweep", "machineId": "Mill-01", "timestampMs": 1735404000000, "online": true, "healthy": true, "uptimeMs": 42000 }`
   - `DATA`: `{ "kind": "data", "machineId": "Mill-01", "veneer": "state_data", "path": 1, "sliceKey": null, "timestampMs": 1735404000000, "deltaMs": 112.4, "data": { ... } }`
 - `POST /shutdown` → `202 Accepted`, then triggers `IHostApplicationLifetime.StopApplication()`.
-
-Note: When `--ipc-port` is passed as `0`, the sidecar allocates a free loopback port via a temporary `TcpListener(IPAddress.Loopback, 0)` (closing it and binding `HttpListener`, retrying up to 5 times on port collision) and prints a single structured line to stdout: `IPC_READY {"port":51842}` before starting machine collection so the desktop parent discovers the bound port reliably.
 
 ---
 
@@ -150,7 +161,8 @@ Note: When `--ipc-port` is passed as `0`, the sidecar allocates a free loopback 
 | Failure | Behavior |
 |---|---|
 | Native FOCAS crash / sidecar unexpected exit | `SidecarProcessManager` catches `Exited`, flips all machines to `Sidecar Offline`, surfaces exit code + last 20 log lines in a non-blocking banner. Auto-restarts with backoff (`1s → 2s → 5s → 10s`); after 3 crashes in 60s, pauses auto-restart and offers `Open Logs`, `Retry`, and (on Windows) `Switch to win-x86/x64`. |
-| Single CNC unreachable or FOCAS call fails | `SWEEP_END` (`online: false` / `healthy: false`) and `FocasPerf.invocation.failed_methods` update only that machine's card/detail status. Other machines continue unaffected. |
+| Machine fails during `Machines.CreateMachines` | Sidecar reconciles configured enabled IDs against created instances, captures NLog `ERROR`/`FATAL` output, emits `INIT` (`status: "failed"`) + populates `failedMachines` in `/health`. Dashboard displays a red **`Failed to Load`** card with error summary and links to edit or inspect logs. |
+| Single CNC unreachable or veneer read fails (stale values) | `SWEEP_END` (`online: false` / `healthy: false`) and `FocasPerf.invocation.failed_methods` update only that machine. Each veneer entry expires to **`Stale`** (dimmed value + age badge, e.g. `stale · 14s ago`) when `age > max(3 × sweep_ms, 5,000 ms)`, immediately when `FocasPerf` reports a failed method for it, or when `online == false`. After `max(10 × sweep_ms, 30,000 ms)` offline (or on sidecar exit), live motion metrics (`RPM`, `Load`, `Feed`, `Overrides`) clear to `—` / `Unavailable` while static `SysInfo` stays dimmed with last-seen timestamp. |
 | Sidecar hang (unresponsive `/health`) | After 3 consecutive missed `/health` checks (3 × 3s), marks sidecar `Unresponsive` in the top bar and enables `Force Restart`. |
 | Parent UI forcibly terminated | Windows Job Object (`JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE`) terminates child sidecar immediately; Linux sidecar monitors stdin EOF (parent pipe closed) as a reliable cross-distro parent-death trigger and shuts down cleanly. |
 | Corrupt `config.machines.yml` on startup | Shows error dialog/banner naming the YAML line and column, leaves the corrupt file untouched, and offers **Restore Latest Backup**, **Open Config Folder**, or **Reset to Defaults**. |
@@ -158,8 +170,9 @@ Note: When `--ipc-port` is passed as `0`, the sidecar allocates a free loopback 
 
 ### 5.2 Security & Secret Hygiene
 - Loopback binding only (`127.0.0.1`); no network ports opened by IPC.
-- Random 32-byte (`RandomNumberGenerator.GetBytes(32)`) Bearer token passed per launch; never logged or written to disk.
-- Secrets (`MQTT.password`, `SpB.password`, `InfluxLP.token`) are masked in UI inputs (`PasswordChar`), redacted to `***REDACTED***` in diagnostics `.zip` exports and logs, and stored only in the user-scoped config directory (`0600` on Linux, `%LOCALAPPDATA%` on Windows).
+- Random 32-byte (`RandomNumberGenerator.GetBytes(32)`) Bearer token delivered exclusively over the parent→child `stdin` pipe (never on the command line, in environment variables, logs, or disk).
+- Secrets (`MQTT.password`, `SpB.password`, `InfluxLP.token`) are masked in UI inputs (`PasswordChar`), redacted to `***REDACTED***` in logs, and excluded from diagnostics `.zip` exports (raw `config.machines.yml` and `backups/` are never included in exported bundles — only redacted copies).
+- File permissions: on Linux, `<config-dir>` and `<config-dir>/backups/` are created `0700`, and `config.machines.yml`, `config.machines.yml.tmp`, and every `.bak` backup file are created `0600` (`FileStreamOptions.UnixCreateMode`). On Windows, both live config and `backups/` reside under user-scoped `%LOCALAPPDATA%\FanucDriverStudio\`.
 - `win-x86` auto-selection rule: Windows `driverArch: Auto` chooses `win-x86` if bundled `drivers/win-x86/fanuc.exe` exists (maximum Fanuc controller compatibility, supporting both legacy 32-bit DLLs like `Fwlib0i/150/160/pm` and modern 30i/0i-D/F controllers via their 32-bit DLLs). Users can explicitly switch to `win-x64` in **Logs & Settings → Runtime & Arch**.
 
 ---
@@ -168,16 +181,16 @@ Note: When `--ipc-port` is passed as `0`, the sidecar allocates a free loopback 
 
 ### Automated Tests (`fanuc-desktop.Tests`, xUnit)
 1. **YAML Round-Trip:** Deserialize and re-serialize all 4 machine definitions from `examples/windows/config.machines.yml` (`MQTT`, `SHDR`, `SpB`, `InfluxLP`) and assert no dropped fields and valid anchors.
-2. **Validation:** Test valid/invalid machine IDs, IPs, ports (including duplicate SHDR port conflict), `timeout_s <= 0`, `sweep_ms < 50`, Macro path wildcard/empty warning, PMC address regex for all 14 prefixes and all 6 types, and transport credential requirements.
+2. **Validation:** Test valid/invalid machine IDs, IPs, ports (including duplicate SHDR port conflict), `timeout_s <= 0`, `sweep_ms < 50`, Macro address bounds (`0` and `32767` pass; `-1` and `32768` fail), Macro path wildcard/empty warning, PMC address regex for all 14 prefixes and all 6 types, and transport credential requirements.
 3. **PMC Collector Helpers:** Unit-test `byte` address parsing and `float64` 64-bit word assembly added to `Pmc.cs`.
-4. **Telemetry Store:** Multi-threaded ingestion of `SWEEP_END` and `DATA` envelopes, keying by `(machineId, path, veneer, sliceKey)`, stale/offline transitions, and 10 Hz batching behavior.
-5. **IPC Server & Security:** Start `HttpListener` IPC server in-process on port `0`, confirm `IPC_READY`, confirm `401` on missing/wrong Bearer token for `/health`, `/ws`, and `/shutdown`, confirm valid WebSocket frames arrive, and confirm clean shutdown.
-6. **Sidecar Lifecycle:** Spawn `fanuc --simulate --ipc-port 0 --ipc-token <tok> --config-dir <tmp>` and verify startup, `/health`, receipt of synthetic telemetry for all 4 simulated machines, and graceful `/shutdown` exit code 0. Verify crash-backoff state machine stops retrying after 3 failures within 60s.
+4. **Telemetry Store & Staleness:** Multi-threaded ingestion of `INIT`, `SWEEP_END`, and `DATA` envelopes, keying by `(machineId, path, veneer, sliceKey)`, stale transitions (`max(3 × sweep_ms, 5,000 ms)` and `failed_methods`), offline readout clearing (`max(10 × sweep_ms, 30,000 ms)`), failed-init card state, and 10 Hz batching behavior.
+5. **IPC Server & Security:** Start IPC server in-process on port `0` with token sent over pipe/stream, confirm `IPC_READY`, confirm `401` on missing/wrong Bearer token for `/health`, `/ws`, and `/shutdown`, confirm valid WebSocket frames arrive, confirm `0600` permissions on Linux for both live config and `.bak` backups, and confirm clean shutdown.
+6. **Sidecar Lifecycle & Config-Driven Simulate:** Spawn `fanuc --simulate --ipc-port 0 --config-dir <tmp>` writing the token via stdin; verify startup, verify **no token appears in child process args**, verify `/health`, verify synthetic telemetry matches the exact machines/collectors/Macro/PMC entries in `<tmp>/config.machines.yml` (plus empty-list behavior and `INIT` failure reporting for a deliberately invalid machine entry), and verify graceful `/shutdown` exit code 0. Verify crash-backoff state machine stops retrying after 3 failures within 60s.
 
 ### Manual Packaging Smoke Checks
-- **Windows x64:** Verify installer bundles `drivers/win-x86/` and `drivers/win-x64/`, tray icon hide/restore works, switching arch restarts sidecar cleanly, and killing UI terminates sidecar via Job Object.
-- **Linux x64:** Verify `.AppImage` and `.deb` run from read-only mount with writable `~/.config/fanuc-driver-studio/`, `0600` config permissions, stdin-EOF shutdown on parent kill, and tray fallback behavior.
-- **Dev (macOS / Linux / Windows):** Run `fanuc-desktop` with `Simulate / Mock Mode` enabled to verify all 7 screens render live updates cleanly.
+- **Windows x64 (non-admin account):** Verify `HttpListener` binds `127.0.0.1:<port>` without URL reservation under a standard non-admin user (triggering Kestrel fallback if denied); verify installer bundles `drivers/win-x86/` and `drivers/win-x64/`; verify tray icon hide/restore; verify switching arch restarts sidecar cleanly; verify killing UI terminates sidecar via Job Object.
+- **Linux x64:** Verify `.AppImage` and `.deb` run from read-only mount with writable `~/.config/fanuc-driver-studio/`, `0700` dir / `0600` permissions on both live YAML and `.bak` files, stdin-EOF shutdown on parent kill, and tray fallback behavior.
+- **Dev (macOS / Linux / Windows):** Run `fanuc-desktop` with `Simulate / Mock Mode` enabled — start from empty `machines: []`, click **Seed 4 Demo Machines**, add/edit a PMC & Macro entry, apply, and verify all 7 screens reflect the configured machines live.
 
 ---
 
@@ -189,4 +202,4 @@ Note: When `--ipc-port` is passed as `0`, the sidecar allocates a free loopback 
   3. Publishes self-contained single-folder artifacts:
      - **Windows:** `fanuc-desktop` (`win-x64`) + `fanuc` (`win-x86` → `drivers/win-x86/`, `win-x64` → `drivers/win-x64/`). Packages Inno Setup `.exe` installer and portable `.zip`.
      - **Linux:** `fanuc-desktop` (`linux-x64`) + `fanuc` (`linux-x64` → `drivers/linux-x64/`). Packages `.AppImage` and `.deb`.
-  4. Copies baseline `examples/windows/{config.system.yml,config.user.yml,config.machines.yml,nlog.config}` into `defaults/` inside each bundle, normalizing log paths in `defaults/nlog.config` to forward slashes (`logs/driver.${shortdate}.log` and `logs/driver-internal.log`) so logging works identically on Windows and Linux.
+  4. Copies baseline `examples/windows/{config.system.yml,config.user.yml,nlog.config}` into `defaults/` inside each bundle — normalizing log paths in `defaults/nlog.config` to forward slashes (`logs/driver.${shortdate}.log` and `logs/driver-internal.log`) — and writes an **empty** `defaults/config.machines.yml` (`machines: []`) so shipped builds contain no sample machines, enabled dummy entries, or example credentials.
