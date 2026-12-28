@@ -170,6 +170,9 @@
       <Compile Include="..\base-driver\base\Machines.cs">
         <Link>base\Machines.cs</Link>
       </Compile>
+      <Compile Include="..\base-driver\base\MachineStatusRegistry.cs">
+        <Link>base\MachineStatusRegistry.cs</Link>
+      </Compile>
       <Compile Include="..\base-driver\base\Transport.cs">
         <Link>base\Transport.cs</Link>
       </Compile>
