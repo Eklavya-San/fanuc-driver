@@ -391,7 +391,7 @@ public class SidecarSimulateIntegrationTests
         Assert.Equal(0, await sidecar.ShutdownAsync(client));
     }
 
-    private sealed class TempConfigDir : IDisposable
+    internal sealed class TempConfigDir : IDisposable
     {
         public string Path { get; }
 
@@ -418,7 +418,7 @@ public class SidecarSimulateIntegrationTests
         }
     }
 
-    private sealed class SidecarHandle : IDisposable
+    internal sealed class SidecarHandle : IDisposable
     {
         private readonly StringBuilder _stderr = new();
 
@@ -440,10 +440,11 @@ public class SidecarSimulateIntegrationTests
             CommandLineArgs = commandLineArgs;
         }
 
-        public static async Task<SidecarHandle> StartAsync(string configDir, string token)
+        public static async Task<SidecarHandle> StartAsync(string configDir, string token, bool simulate = true)
         {
             var fanucDll = ResolveFanucDllPath();
-            var args = $"\"{fanucDll}\" --simulate --ipc-port 0 --config-dir \"{configDir}\"";
+            var simFlag = simulate ? "--simulate " : string.Empty;
+            var args = $"\"{fanucDll}\" {simFlag}--ipc-port 0 --config-dir \"{configDir}\"";
 
             var psi = new ProcessStartInfo("dotnet")
             {
@@ -580,12 +581,12 @@ public class SidecarSimulateIntegrationTests
             return output;
         }
 
-        public async Task<int> ShutdownAsync(HttpClient client)
+        public async Task<int> ShutdownAsync(HttpClient client, TimeSpan? timeout = null)
         {
             using var resp = await client.PostAsync("/shutdown", null);
             Assert.Equal(HttpStatusCode.Accepted, resp.StatusCode);
 
-            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var cts = new CancellationTokenSource(timeout ?? TimeSpan.FromSeconds(10));
             await Process.WaitForExitAsync(cts.Token);
             return Process.ExitCode;
         }
