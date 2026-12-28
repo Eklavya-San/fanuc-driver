@@ -1,0 +1,144 @@
+<Window xmlns="https://github.com/avaloniaui"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:vm="using:FanucStudio.Desktop.ViewModels"
+        xmlns:views="using:FanucStudio.Desktop.Views"
+        x:Class="FanucStudio.Desktop.Views.MainWindow"
+        Title="Fanuc Driver Studio"
+        Width="1360" Height="840"
+        MinWidth="1040" MinHeight="640"
+        WindowStartupLocation="CenterScreen">
+  <Window.DataTemplates>
+    <DataTemplate DataType="vm:DashboardViewModel">
+      <views:DashboardView />
+    </DataTemplate>
+    <DataTemplate DataType="vm:MachineDetailViewModel">
+      <views:MachineDetailView />
+    </DataTemplate>
+  </Window.DataTemplates>
+
+  <Grid ColumnDefinitions="72,*" RowDefinitions="Auto,Auto,Auto,*">
+    <!-- Left 72px Navigation Rail -->
+    <Border Grid.Row="0" Grid.RowSpan="4" Grid.Column="0"
+            Background="{DynamicResource SolidBackgroundFillColorSecondaryBrush}"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            BorderThickness="0,0,1,0">
+      <DockPanel LastChildFill="False" Margin="4,10">
+        <StackPanel DockPanel.Dock="Top" Spacing="6">
+          <Border Width="40" Height="40" CornerRadius="10" Background="#0284C7" HorizontalAlignment="Center" Margin="0,0,0,10">
+            <TextBlock Text="FD" Foreground="White" FontWeight="Bold" FontSize="15" HorizontalAlignment="Center" VerticalAlignment="Center" />
+          </Border>
+          <Button Command="{Binding NavigateDashboardCommand}" HorizontalAlignment="Stretch" Padding="4,10" Background="Transparent" ToolTip.Tip="Live Dashboard">
+            <StackPanel Spacing="2" HorizontalAlignment="Center">
+              <TextBlock Text="◉" FontSize="16" HorizontalAlignment="Center" />
+              <TextBlock Text="Live" FontSize="10" HorizontalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Command="{Binding NavigateMachinesCommand}" HorizontalAlignment="Stretch" Padding="4,10" Background="Transparent" ToolTip.Tip="Machines Manager">
+            <StackPanel Spacing="2" HorizontalAlignment="Center">
+              <TextBlock Text="▦" FontSize="16" HorizontalAlignment="Center" />
+              <TextBlock Text="Machines" FontSize="10" HorizontalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Command="{Binding NavigateCollectorsCommand}" HorizontalAlignment="Stretch" Padding="4,10" Background="Transparent" ToolTip.Tip="Collectors &amp; Connection">
+            <StackPanel Spacing="2" HorizontalAlignment="Center">
+              <TextBlock Text="⚙" FontSize="16" HorizontalAlignment="Center" />
+              <TextBlock Text="Collect" FontSize="10" HorizontalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Command="{Binding NavigateMacroPmcCommand}" HorizontalAlignment="Stretch" Padding="4,10" Background="Transparent" ToolTip.Tip="Macro &amp; PMC Mapper">
+            <StackPanel Spacing="2" HorizontalAlignment="Center">
+              <TextBlock Text="▤" FontSize="16" HorizontalAlignment="Center" />
+              <TextBlock Text="Registers" FontSize="10" HorizontalAlignment="Center" />
+            </StackPanel>
+          </Button>
+          <Button Command="{Binding NavigateTransportsCommand}" HorizontalAlignment="Stretch" Padding="4,10" Background="Transparent" ToolTip.Tip="Output Transports">
+            <StackPanel Spacing="2" HorizontalAlignment="Center">
+              <TextBlock Text="⇄" FontSize="16" HorizontalAlignment="Center" />
+              <TextBlock Text="Output" FontSize="10" HorizontalAlignment="Center" />
+            </StackPanel>
+          </Button>
+        </StackPanel>
+
+        <Button DockPanel.Dock="Bottom" Command="{Binding NavigateLogsSettingsCommand}" HorizontalAlignment="Stretch" Padding="4,10" Background="Transparent" ToolTip.Tip="Logs, Runtime &amp; Settings">
+          <StackPanel Spacing="2" HorizontalAlignment="Center">
+            <TextBlock Text="≡" FontSize="16" HorizontalAlignment="Center" />
+            <TextBlock Text="Logs" FontSize="10" HorizontalAlignment="Center" />
+          </StackPanel>
+        </Button>
+      </DockPanel>
+    </Border>
+
+    <!-- Slim Top Status Strip -->
+    <Border Grid.Row="0" Grid.Column="1"
+            Height="44" Padding="16,0"
+            Background="{DynamicResource SolidBackgroundFillColorTertiaryBrush}"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            BorderThickness="0,0,0,1">
+      <DockPanel LastChildFill="False">
+        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+          <TextBlock Text="Fanuc Driver Studio" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center" />
+          <Border Classes="pill" BorderBrush="{Binding CollectorStatusColor}">
+            <StackPanel Orientation="Horizontal" Spacing="6">
+              <Ellipse Width="8" Height="8" Fill="{Binding CollectorStatusColor}" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding CollectorStatusText}" FontSize="12" VerticalAlignment="Center" />
+            </StackPanel>
+          </Border>
+          <TextBlock Text="{Binding PidText}" Classes="muted" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding ActiveArchText}" Classes="muted" VerticalAlignment="Center" />
+          <TextBlock Text="{Binding OnlineCountText}" Classes="muted" VerticalAlignment="Center" />
+        </StackPanel>
+
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <Button Content="Force Restart" Command="{Binding ForceRestartCommand}" IsVisible="{Binding IsUnresponsive}" Padding="10,4" />
+          <Border Classes="pill" Background="#33F59E0B" BorderBrush="#F59E0B" IsVisible="{Binding HasUnsavedChanges}">
+            <TextBlock Text="Unsaved Changes" FontSize="12" Foreground="#F59E0B" />
+          </Border>
+          <Button Content="Apply &amp; Restart" Command="{Binding ApplyAndRestartCommand}"
+                  Classes="accent" Padding="12,5" IsVisible="{Binding HasUnsavedChanges}" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- Corrupt YAML Banner -->
+    <Border Grid.Row="1" Grid.Column="1" Background="#33EF4444" BorderBrush="#EF4444" BorderThickness="0,0,0,1"
+            Padding="16,10" IsVisible="{Binding HasCorruptConfig}">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+          <Button Content="Restore Latest Backup" Command="{Binding RestoreLatestBackupCommand}" />
+          <Button Content="Open Config Folder" Command="{Binding OpenConfigFolderCommand}" />
+          <Button Content="Reset to Defaults" Command="{Binding ResetDefaultsCommand}" />
+        </StackPanel>
+        <TextBlock Text="{Binding CorruptConfigMessage}" TextWrapping="Wrap" VerticalAlignment="Center" FontWeight="SemiBold" />
+      </DockPanel>
+    </Border>
+
+    <!-- Crash Banner / Info Banner -->
+    <StackPanel Grid.Row="2" Grid.Column="1">
+      <Border Background="#22EF4444" BorderBrush="#EF4444" BorderThickness="0,0,0,1"
+              Padding="16,8" IsVisible="{Binding IsSidecarCrashed}">
+        <StackPanel Spacing="6">
+          <DockPanel>
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8">
+              <Button Content="Open Logs" Command="{Binding NavigateLogsSettingsCommand}" />
+              <Button Content="Retry" Command="{Binding RetrySidecarCommand}" />
+              <Button Content="Switch x86/x64" Command="{Binding SwitchWindowsArchCommand}" IsVisible="{Binding CanSwitchWindowsArch}" />
+            </StackPanel>
+            <TextBlock Text="{Binding CrashSummaryText}" FontWeight="SemiBold" VerticalAlignment="Center" />
+          </DockPanel>
+          <TextBox Text="{Binding CrashLastLogsText}" IsReadOnly="True" MaxHeight="90" FontFamily="Consolas,Menlo,monospace" FontSize="11"
+                   IsVisible="{Binding CrashLastLogsText, Converter={x:Static StringConverters.IsNotNullOrEmpty}}" />
+        </StackPanel>
+      </Border>
+      <Border Background="#220284C7" BorderBrush="#0284C7" BorderThickness="0,0,0,1"
+              Padding="16,6" IsVisible="{Binding HasStatusBanner}">
+        <DockPanel>
+          <Button DockPanel.Dock="Right" Content="Dismiss" Command="{Binding DismissStatusBannerCommand}" Padding="8,2" />
+          <TextBlock Text="{Binding StatusBannerMessage}" VerticalAlignment="Center" TextWrapping="Wrap" />
+        </DockPanel>
+      </Border>
+    </StackPanel>
+
+    <!-- Active Screen Content -->
+    <ContentControl Grid.Row="3" Grid.Column="1" Content="{Binding CurrentPage}" />
+  </Grid>
+</Window>

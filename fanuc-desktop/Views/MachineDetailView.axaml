@@ -1,0 +1,202 @@
+<UserControl xmlns="https://github.com/avaloniaui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:lvc="using:LiveChartsCore.SkiaSharpView.Avalonia"
+             x:Class="FanucStudio.Desktop.Views.MachineDetailView">
+  <DockPanel>
+    <!-- Sticky Header -->
+    <Border DockPanel.Dock="Top"
+            Background="{DynamicResource SolidBackgroundFillColorSecondaryBrush}"
+            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+            BorderThickness="0,0,0,1"
+            Padding="18,12">
+      <DockPanel>
+        <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
+          <Button Content="← Back" Command="{Binding BackToDashboardCommand}" />
+          <StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="8">
+              <TextBlock Text="{Binding MachineId}" FontSize="20" FontWeight="SemiBold" />
+              <TextBlock Text="{Binding Model}" Classes="muted" VerticalAlignment="Center" />
+              <TextBlock Text="{Binding Endpoint}" Classes="muted" VerticalAlignment="Center" />
+            </StackPanel>
+            <StackPanel Orientation="Horizontal" Spacing="12">
+              <TextBlock Text="{Binding Mode, StringFormat=Mode: {0}}" FontSize="12" />
+              <TextBlock Text="{Binding Execution, StringFormat=Exec: {0}}" FontSize="12" />
+              <TextBlock Text="{Binding EmergencyText, StringFormat=E-Stop: {0}}" FontSize="12" />
+              <TextBlock Text="{Binding ActiveToolText, StringFormat=Tool: {0}}" FontSize="12" />
+              <TextBlock Text="{Binding SweepMsText, StringFormat=Sweep: {0}}" FontSize="12" />
+              <TextBlock Text="{Binding AgeBadgeText}" Classes="muted" />
+            </StackPanel>
+          </StackPanel>
+        </StackPanel>
+
+        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Spacing="8" VerticalAlignment="Center">
+          <TextBlock Text="Path" Classes="muted" VerticalAlignment="Center" />
+          <ComboBox Width="80" ItemsSource="{Binding AvailablePaths}" SelectedItem="{Binding SelectedPath}" />
+        </StackPanel>
+      </DockPanel>
+    </Border>
+
+    <!-- 6-Tab Telemetry Console -->
+    <TabControl SelectedIndex="{Binding SelectedTabIndex}" Margin="16,12">
+      <TabItem Header="Overview">
+        <ScrollViewer Margin="0,12,0,0">
+          <WrapPanel Orientation="Horizontal">
+            <Border Classes="card" Width="280" Margin="0,0,12,12">
+              <StackPanel Spacing="6">
+                <TextBlock Text="Overrides" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding FeedOverrideText, StringFormat=Feed: {0}}" />
+                <TextBlock Text="{Binding RapidOverrideText, StringFormat=Rapid: {0}}" />
+                <TextBlock Text="{Binding SpindleOverrideText, StringFormat=Spindle: {0}}" />
+              </StackPanel>
+            </Border>
+            <Border Classes="card" Width="280" Margin="0,0,12,12">
+              <StackPanel Spacing="6">
+                <TextBlock Text="Timers" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding PowerOnTimerText, StringFormat=Power On: {0}}" />
+                <TextBlock Text="{Binding OperatingTimerText, StringFormat=Operating: {0}}" />
+                <TextBlock Text="{Binding CuttingTimerText, StringFormat=Cutting: {0}}" />
+                <TextBlock Text="{Binding CycleTimeText, StringFormat=Cycle Time: {0}}" />
+              </StackPanel>
+            </Border>
+            <Border Classes="card" Width="280" Margin="0,0,12,12">
+              <StackPanel Spacing="6">
+                <TextBlock Text="Production" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding ActiveProgramText, StringFormat=Active Program: {0}}" />
+                <TextBlock Text="{Binding PartsProducedText, StringFormat=Produced: {0}}" />
+                <TextBlock Text="{Binding PartsLifeText, StringFormat=Life Count: {0}}" />
+                <TextBlock Text="{Binding PartsRemainingText, StringFormat=Remaining: {0}}" />
+              </StackPanel>
+            </Border>
+            <Border Classes="card" Width="280" Margin="0,0,12,12">
+              <StackPanel Spacing="6">
+                <TextBlock Text="Controller" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding Model, StringFormat=Model: {0}}" />
+                <TextBlock Text="{Binding CncSeriesVersionText}" TextWrapping="Wrap" Classes="muted" />
+              </StackPanel>
+            </Border>
+          </WrapPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <TabItem Header="Axes &amp; Spindles">
+        <ScrollViewer Margin="0,12,0,0">
+          <StackPanel Spacing="14">
+            <TextBlock Text="Axes DRO" FontWeight="SemiBold" FontSize="15" />
+            <DataGrid ItemsSource="{Binding Axes}" AutoGenerateColumns="False" IsReadOnly="True" MinHeight="180">
+              <DataGrid.Columns>
+                <DataGridTextColumn Header="Axis" Binding="{Binding Name}" Width="65" />
+                <DataGridTextColumn Header="Abs" Binding="{Binding AbsPos}" Width="95" />
+                <DataGridTextColumn Header="Mach" Binding="{Binding MachPos}" Width="95" />
+                <DataGridTextColumn Header="Rel" Binding="{Binding RelPos}" Width="95" />
+                <DataGridTextColumn Header="Dist" Binding="{Binding DistPos}" Width="95" />
+                <DataGridTextColumn Header="Feed" Binding="{Binding Feed}" Width="80" />
+                <DataGridTextColumn Header="Load" Binding="{Binding Load}" Width="80" />
+                <DataGridTextColumn Header="Servo Temp" Binding="{Binding ServoTemp}" Width="95" />
+                <DataGridTextColumn Header="Coder Temp" Binding="{Binding CoderTemp}" Width="95" />
+                <DataGridTextColumn Header="Power" Binding="{Binding Power}" Width="85" />
+                <DataGridCheckBoxColumn Header="Motion" Binding="{Binding Motion}" Width="70" />
+              </DataGrid.Columns>
+            </DataGrid>
+
+            <TextBlock Text="Spindles" FontWeight="SemiBold" FontSize="15" />
+            <ItemsControl ItemsSource="{Binding Spindles}">
+              <ItemsControl.ItemsPanel>
+                <ItemsPanelTemplate>
+                  <WrapPanel Orientation="Horizontal" />
+                </ItemsPanelTemplate>
+              </ItemsControl.ItemsPanel>
+              <ItemsControl.ItemTemplate>
+                <DataTemplate>
+                  <Border Classes="card" Width="260" Margin="0,0,12,12">
+                    <StackPanel Spacing="5">
+                      <DockPanel>
+                        <TextBlock DockPanel.Dock="Right" Text="{Binding StatusText}" Classes="muted" />
+                        <TextBlock Text="{Binding Name, StringFormat=Spindle {0}}" FontWeight="SemiBold" />
+                      </DockPanel>
+                      <TextBlock Text="{Binding Speed}" Classes="kpi" />
+                      <TextBlock Text="{Binding Load, StringFormat=Load: {0}}" />
+                      <TextBlock Text="{Binding MaxRpm, StringFormat=Max RPM: {0}}" Classes="muted" />
+                      <TextBlock Text="{Binding GearRatio, StringFormat=Gear Ratio: {0}}" Classes="muted" />
+                      <TextBlock Text="{Binding Temperature, StringFormat=Temp: {0}}" Classes="muted" />
+                      <TextBlock Text="{Binding Power, StringFormat=Power: {0}}" Classes="muted" />
+                    </StackPanel>
+                  </Border>
+                </DataTemplate>
+              </ItemsControl.ItemTemplate>
+            </ItemsControl>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+
+      <TabItem Header="Alarms &amp; Messages">
+        <DataGrid ItemsSource="{Binding AlarmsAndMessages}" AutoGenerateColumns="False" IsReadOnly="True" Margin="0,12,0,0">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="Kind" Binding="{Binding Kind}" Width="90" />
+            <DataGridTextColumn Header="Code" Binding="{Binding Code}" Width="110" />
+            <DataGridTextColumn Header="State" Binding="{Binding State}" Width="100" />
+            <DataGridTextColumn Header="Message" Binding="{Binding Message}" Width="*" />
+            <DataGridTextColumn Header="Timestamp" Binding="{Binding Timestamp}" Width="180" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </TabItem>
+
+      <TabItem Header="G-Code">
+        <DataGrid ItemsSource="{Binding GCodeBlocks}" AutoGenerateColumns="False" IsReadOnly="True" Margin="0,12,0,0">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="Block #" Binding="{Binding BlockNumber}" Width="90" />
+            <DataGridTextColumn Header="G-Code" Binding="{Binding BlockText}" Width="*" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </TabItem>
+
+      <TabItem Header="Macro &amp; PMC">
+        <DataGrid ItemsSource="{Binding Registers}" AutoGenerateColumns="False" IsReadOnly="True" Margin="0,12,0,0">
+          <DataGrid.Columns>
+            <DataGridTextColumn Header="Kind" Binding="{Binding Kind}" Width="80" />
+            <DataGridTextColumn Header="ID" Binding="{Binding Id}" Width="220" />
+            <DataGridTextColumn Header="Address" Binding="{Binding Address}" Width="110" />
+            <DataGridTextColumn Header="Type" Binding="{Binding Type}" Width="90" />
+            <DataGridTextColumn Header="Live Value" Binding="{Binding Value}" Width="*" />
+          </DataGrid.Columns>
+        </DataGrid>
+      </TabItem>
+
+      <TabItem Header="Diagnostics">
+        <ScrollViewer Margin="0,12,0,0">
+          <StackPanel Spacing="12">
+            <Border Classes="card">
+              <StackPanel Spacing="8">
+                <TextBlock Text="FocasPerf Sweep Latency History (ms)" FontWeight="SemiBold" />
+                <TextBlock Text="{Binding FocasPerfSummaryText}" Classes="muted" TextWrapping="Wrap" />
+                <lvc:CartesianChart Height="220"
+                                    Series="{Binding SweepSeries}"
+                                    XAxes="{Binding SweepXAxes}"
+                                    YAxes="{Binding SweepYAxes}" />
+              </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+              <StackPanel Spacing="6">
+                <TextBlock Text="Failed FOCAS Methods (Machine-Level Diagnostic)" FontWeight="SemiBold" />
+                <DataGrid ItemsSource="{Binding FailedMethods}" AutoGenerateColumns="False" IsReadOnly="True" MaxHeight="160">
+                  <DataGrid.Columns>
+                    <DataGridTextColumn Header="Method" Binding="{Binding Method}" Width="*" />
+                    <DataGridTextColumn Header="RC" Binding="{Binding Rc}" Width="90" />
+                  </DataGrid.Columns>
+                </DataGrid>
+              </StackPanel>
+            </Border>
+
+            <Border Classes="card">
+              <StackPanel Spacing="6">
+                <TextBlock Text="Latest Raw JSON Snapshot" FontWeight="SemiBold" />
+                <TextBox Text="{Binding RawLatestJson}" IsReadOnly="True" AcceptsReturn="True"
+                         FontFamily="Consolas,Menlo,monospace" FontSize="11" MinHeight="180" MaxHeight="360" />
+              </StackPanel>
+            </Border>
+          </StackPanel>
+        </ScrollViewer>
+      </TabItem>
+    </TabControl>
+  </DockPanel>
+</UserControl>
