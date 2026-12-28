@@ -19,6 +19,7 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -70,10 +71,14 @@ public sealed class IpcServer : IAsyncDisposable
             throw new InvalidOperationException("IpcServer has already been started.");
 
         var builder = WebApplication.CreateBuilder();
+        builder.Configuration.Sources.Clear();
+        builder.Configuration.AddInMemoryCollection(new[]
+        {
+            new KeyValuePair<string, string?>(WebHostDefaults.ServerUrlsKey, string.Empty)
+        });
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton<IHostLifetime, NoopHostLifetime>();
         builder.Host.ConfigureHostOptions(o => o.ShutdownTimeout = TimeSpan.FromSeconds(3));
-        builder.WebHost.UseSetting(WebHostDefaults.ServerUrlsKey, string.Empty);
         builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, _requestedPort));
 
         var app = builder.Build();
@@ -334,6 +339,12 @@ public sealed class IpcServer : IAsyncDisposable
 
     private async Task HandleWebSocketAsync(HttpContext context)
     {
+        if (_shutdownCts.IsCancellationRequested)
+        {
+            context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+            return;
+        }
+
         if (!context.WebSockets.IsWebSocketRequest)
         {
             context.Response.StatusCode = StatusCodes.Status400BadRequest;
@@ -366,6 +377,12 @@ public sealed class IpcServer : IAsyncDisposable
             // Subscribe before AcceptWebSocketAsync (and before Snapshot) so clients never miss transitions or live telemetry after connect returns.
             MachineStatusRegistry.StatusChanged += OnStatusChanged;
             _telemetryClients[telemetryId] = telemetryChannel;
+
+            if (_shutdownCts.IsCancellationRequested)
+            {
+                context.Response.StatusCode = StatusCodes.Status503ServiceUnavailable;
+                return;
+            }
 
             socket = await context.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
             var activeSocket = socket;

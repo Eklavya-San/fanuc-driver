@@ -2,8 +2,10 @@ using System.Collections.Concurrent;
 using System.Dynamic;
 using System.Net;
 using System.Net.Http.Headers;
+using System.Net.Sockets;
 using System.Net.WebSockets;
 using System.Text;
+using System.Text.Json;
 using FanucStudio.Contracts.Models;
 using FanucStudio.Contracts.Serialization;
 using l99.driver.@base;
@@ -279,12 +281,13 @@ public class IpcServerTests : IDisposable
         var message = await ReceiveTextMessageAsync(ws, cts.Token);
         Assert.NotNull(message);
 
-        var parsed = JObject.Parse(message!);
-        Assert.Equal("data", parsed["kind"]?.Value<string>());
-        Assert.Equal(JTokenType.Null, parsed["data"]!["nanVal"]!.Type);
-        Assert.Equal(JTokenType.Null, parsed["data"]!["infVal"]!.Type);
-        Assert.Equal(JTokenType.Null, parsed["data"]!["negInfFloat"]!.Type);
-        Assert.Equal(12.5, parsed["data"]!["ok"]!.Value<double>());
+        using var doc = JsonDocument.Parse(message!);
+        Assert.Equal("data", doc.RootElement.GetProperty("kind").GetString());
+        var data = doc.RootElement.GetProperty("data");
+        Assert.Equal(JsonValueKind.Null, data.GetProperty("nanVal").ValueKind);
+        Assert.Equal(JsonValueKind.Null, data.GetProperty("infVal").ValueKind);
+        Assert.Equal(JsonValueKind.Null, data.GetProperty("negInfFloat").ValueKind);
+        Assert.Equal(12.5, data.GetProperty("ok").GetDouble());
     }
 
     [Fact]
@@ -368,5 +371,44 @@ public class IpcServerTests : IDisposable
         Assert.Throws<ArgumentException>(() => IpcOptions.Parse(new[] { "--ipc-port", "abc" }));
         Assert.Throws<ArgumentException>(() => IpcOptions.Parse(new[] { "--ipc-port" }));
         Assert.Throws<ArgumentException>(() => IpcOptions.Parse(new[] { "--config-dir" }));
+    }
+
+    [Fact]
+    public async Task Kestrel_ignores_external_endpoint_env_vars_and_binds_loopback_only()
+    {
+        int externalPort;
+        using (var probe = new TcpListener(IPAddress.Loopback, 0))
+        {
+            probe.Start();
+            externalPort = ((IPEndPoint)probe.LocalEndpoint).Port;
+        }
+
+        const string endpointKey = "ASPNETCORE_Kestrel__Endpoints__Http__Url";
+        const string urlsKey = "ASPNETCORE_URLS";
+        var prevEndpoint = Environment.GetEnvironmentVariable(endpointKey);
+        var prevUrls = Environment.GetEnvironmentVariable(urlsKey);
+
+        Environment.SetEnvironmentVariable(endpointKey, $"http://0.0.0.0:{externalPort}");
+        Environment.SetEnvironmentVariable(urlsKey, $"http://0.0.0.0:{externalPort}");
+
+        try
+        {
+            await using var server = new IpcServer(0, ValidToken);
+            await server.StartAsync();
+
+            Assert.NotEqual(externalPort, server.BoundPort);
+
+            using var loopbackClient = CreateClient(server.BoundPort, ValidToken);
+            using var healthResp = await loopbackClient.GetAsync("/health");
+            Assert.Equal(HttpStatusCode.OK, healthResp.StatusCode);
+
+            using var externalClient = CreateClient(externalPort, ValidToken);
+            await Assert.ThrowsAsync<HttpRequestException>(() => externalClient.GetAsync("/health"));
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(endpointKey, prevEndpoint);
+            Environment.SetEnvironmentVariable(urlsKey, prevUrls);
+        }
     }
 }

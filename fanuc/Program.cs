@@ -64,6 +64,7 @@ internal class Program
             return 2;
         }
 
+        Exception? fatalException = null;
         var ipcHostBuilder = Host.CreateDefaultBuilder();
         await ipcHostBuilder.ConfigureServices((_, services) =>
             {
@@ -71,12 +72,13 @@ internal class Program
                     args,
                     options,
                     token,
-                    sp.GetRequiredService<IHostApplicationLifetime>()));
+                    sp.GetRequiredService<IHostApplicationLifetime>(),
+                    ex => Interlocked.CompareExchange(ref fatalException, ex, null)));
             })
             .Build()
             .RunAsync();
 
-        return 0;
+        return fatalException is null ? 0 : 1;
     }
 }
 
@@ -86,9 +88,10 @@ public class FanucService : BackgroundService
     private readonly IpcOptions _options;
     private readonly string? _ipcToken;
     private readonly IHostApplicationLifetime? _lifetime;
+    private readonly Action<Exception>? _onFatalException;
 
     public FanucService(string[] args)
-        : this(args, new IpcOptions(), null, null)
+        : this(args, new IpcOptions(), null, null, null)
     {
     }
 
@@ -96,12 +99,14 @@ public class FanucService : BackgroundService
         string[] args,
         IpcOptions options,
         string? ipcToken,
-        IHostApplicationLifetime? lifetime)
+        IHostApplicationLifetime? lifetime,
+        Action<Exception>? onFatalException = null)
     {
         _args = args;
         _options = options;
         _ipcToken = ipcToken;
         _lifetime = lifetime;
+        _onFatalException = onFatalException;
     }
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
@@ -151,6 +156,11 @@ public class FanucService : BackgroundService
                 {
                 }
             }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
+        {
+            _onFatalException?.Invoke(ex);
+            throw;
         }
         finally
         {
