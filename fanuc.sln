@@ -4,6 +4,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "fanuc", "fanuc\fanuc.csproj
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "fanuc-contracts", "fanuc-contracts\fanuc-contracts.csproj", "{C789BAA2-4599-4298-9D77-606E871AA1CE}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "fanuc-desktop", "fanuc-desktop\fanuc-desktop.csproj", "{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}"
+EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "fanuc-desktop.Tests", "fanuc-desktop.Tests\fanuc-desktop.Tests.csproj", "{6B6361AC-FD9D-45CD-B607-32D453BB8D03}"
 EndProject
 Global
@@ -70,6 +72,30 @@ Global
 		{C789BAA2-4599-4298-9D77-606E871AA1CE}.Release 32 bit|x64.Build.0 = Release|Any CPU
 		{C789BAA2-4599-4298-9D77-606E871AA1CE}.Release 32 bit|x86.ActiveCfg = Release|Any CPU
 		{C789BAA2-4599-4298-9D77-606E871AA1CE}.Release 32 bit|x86.Build.0 = Release|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Debug|x64.Build.0 = Debug|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Debug|x86.Build.0 = Debug|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Release|Any CPU.Build.0 = Release|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Release|x64.ActiveCfg = Release|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Release|x64.Build.0 = Release|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Release|x86.ActiveCfg = Release|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Release|x86.Build.0 = Release|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Debug 32bit|Any CPU.ActiveCfg = Debug|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Debug 32bit|Any CPU.Build.0 = Debug|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Debug 32bit|x64.ActiveCfg = Debug|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Debug 32bit|x64.Build.0 = Debug|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Debug 32bit|x86.ActiveCfg = Debug|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Debug 32bit|x86.Build.0 = Debug|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Release 32 bit|Any CPU.ActiveCfg = Release|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Release 32 bit|Any CPU.Build.0 = Release|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Release 32 bit|x64.ActiveCfg = Release|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Release 32 bit|x64.Build.0 = Release|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Release 32 bit|x86.ActiveCfg = Release|Any CPU
+		{9A3E1D4B-7C52-4F8A-8E61-2B4C9D0F1E37}.Release 32 bit|x86.Build.0 = Release|Any CPU
 		{6B6361AC-FD9D-45CD-B607-32D453BB8D03}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{6B6361AC-FD9D-45CD-B607-32D453BB8D03}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{6B6361AC-FD9D-45CD-B607-32D453BB8D03}.Debug|x64.ActiveCfg = Debug|Any CPU
